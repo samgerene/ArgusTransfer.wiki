@@ -43,14 +43,63 @@ Literal segment matching is **case-insensitive**.
 
 ### Route Constraints
 
-Built-in constraints validate that a route parameter matches a specific format:
+Built-in constraints validate that a route parameter matches a specific format. Two constraints ship with ArgusTransfer:
 
-| Constraint | Description |
-|-----------|-------------|
-| `Guid` | Standard GUID format (e.g., `a1b2c3d4-e5f6-7890-abcd-ef1234567890`) |
-| `ShortGuid` | Base64url-encoded GUID (22 characters) |
+| Name | Implementation | Validates |
+|------|----------------|-----------|
+| `:Guid` | `GuidRouteConstraint` | A standard GUID, e.g. `a1b2c3d4-e5f6-7890-abcd-ef1234567890` (anything `Guid.TryParse` accepts). |
+| `:ShortGuid` | `ShortGuidRouteConstraint` | A 22-character URL-safe base64-encoded GUID, e.g. `kOWyz9bub0Ihq7onHtDLGg`. |
 
-Custom constraints can be created by implementing the `IArgusRouteConstraint` interface.
+The constraint name is **case-insensitive**, so `{id:Guid}`, `{id:guid}`, and `{id:GUID}` all bind the same constraint. The route parameter value extracted into `context.RouteValues["id"]` is the raw string -- parse it back to a `Guid` (or convert via `GuidExtensions.FromShortGuid()` for short GUIDs) inside the handler.
+
+```csharp
+// /items/cfb2e590-eed6-4223-b2ba-271ed0cb06da
+app.MapGet("/items/{id:Guid}", context =>
+{
+    var id = Guid.Parse(context.RouteValues["id"]);
+    // ...
+});
+
+// /items/kOWyz9bub0Ihq7onHtDLGg
+app.MapGet("/items/{id:ShortGuid}", context =>
+{
+    var id = context.RouteValues["id"].FromShortGuid();
+    // ...
+});
+```
+
+A request whose segment fails the constraint **does not match** the template -- the router falls through to the next candidate route, and ultimately returns `404 NotFound` if nothing matches.
+
+#### Custom constraints
+
+The `IArgusRouteConstraint` interface is public:
+
+```csharp
+public interface IArgusRouteConstraint
+{
+    bool Match(string routeSegment);
+}
+```
+
+Today, only the two built-in names (`Guid`, `ShortGuid`) are wired into the route template parser, which is itself `internal`. There is **no public API** yet for registering a custom name like `:Hex` and having it resolved out of the route template syntax. Until that surfaces, the practical pattern is to use the unconstrained `{name}` parameter and validate inside the handler:
+
+```csharp
+app.MapGet("/blob/{id}", context =>
+{
+    var id = context.RouteValues["id"];
+
+    if (!id.All(c => "0123456789abcdefABCDEF".Contains(c)))
+    {
+        context.Response = new ArgusResponse { StatusCode = ArgusStatusCode.NotFound };
+        return Task.CompletedTask;
+    }
+
+    // ... happy path
+    return Task.CompletedTask;
+});
+```
+
+A route template that references an unknown constraint name throws `InvalidOperationException("Unknown route constraint: '...'")` when the template is parsed.
 
 ### ArgusContext
 

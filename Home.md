@@ -2,7 +2,7 @@
 
 ## Introduction
 
-ArgusTransfer is framework that provides routing over named pipes inspired by the HTTP 1.1 request/response protocol. It is typically used to host services running in the background for which you would like to expose a REST like API but running a fully fledged HTTP server is too heavy or not allowed.
+ArgusTransfer is a framework that provides routing over named pipes inspired by the HTTP 1.1 request/response protocol. It is typically used to host services running in the background for which you would like to expose a REST like API but running a fully fledged HTTP server is too heavy or not allowed.
 
 ## Code Quality
 
@@ -28,7 +28,7 @@ Development | ![Build Status](https://github.com/samgerene/ArgusTransfer/actions
 
 # Software Bill of Materials (SBOM) and Provenance
 
-As part of our commitment to security, transparency, and traceability the docker images and nuget packaves Software Bill of Materials (SBOM), the docker containers also contain Provenance information. These are automatically generated during the build process, providing detailed insights into the components, their licenses, versions, and the integrity of the nugets and docker images. What is Included:
+As part of our commitment to security, transparency, and traceability the docker images and NuGet packages have a Software Bill of Materials (SBOM), and the docker containers also contain Provenance information. These are automatically generated during the build process, providing detailed insights into the components, their licenses, versions, and the integrity of the nugets and docker images. What is included:
 
 ## SBOM (Software Bill of Materials):
 

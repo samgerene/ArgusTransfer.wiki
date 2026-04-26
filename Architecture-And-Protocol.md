@@ -59,50 +59,9 @@ ARGUS/1.0 {StatusCode} {ReasonPhrase}\r\n
 {Body}
 ```
 
-### Verbs
+### Verbs, Status Codes, and Headers
 
-The `ArgusVerb` enum defines the supported request verbs:
-
-| Verb | Description |
-|------|-------------|
-| `GET` | Retrieve a resource |
-| `POST` | Create a new resource |
-| `PUT` | Replace an existing resource |
-| `PATCH` | Partially update an existing resource |
-| `HEAD` | Retrieve headers only (no body in response) |
-| `DELETE` | Remove a resource |
-
-### Status Codes
-
-The `ArgusStatusCode` enum defines the supported response status codes:
-
-| Code | Name | Description |
-|------|------|-------------|
-| 200 | Ok | The request succeeded |
-| 201 | Created | A new resource was created |
-| 204 | NoContent | The request succeeded with no response body |
-| 400 | BadRequest | The request was malformed or invalid |
-| 401 | Unauthorized | Authentication is required |
-| 403 | Forbidden | The request is not allowed |
-| 404 | NotFound | The requested resource or route was not found |
-| 406 | NotAcceptable | The server cannot produce a response matching the Accept header |
-| 409 | Conflict | The request conflicts with the current state of the resource |
-| 422 | UnprocessableEntity | The request body is syntactically correct but semantically invalid |
-| 500 | InternalServerError | An unexpected error occurred on the server |
-| 501 | NotImplemented | The route exists but the verb is not supported |
-| 503 | ServiceUnavailable | The server is temporarily unable to handle the request |
-
-### Standard Headers
-
-The `ArgusHeaderNames` class defines the standard headers:
-
-| Header | Description |
-|--------|-------------|
-| `X-Correlation-Token` | A GUID that uniquely identifies a request/response exchange |
-| `X-Timestamp` | ISO 8601 timestamp of when the message was created |
-| `Content-Type` | The MIME type of the message body |
-| `Content-Length` | The size of the body in bytes |
-| `Accept` | The preferred response content type |
+The full enumerations -- six verbs, thirteen status codes with their canonical reason phrases, and the five standard header names -- live in [[Wire Format Reference|Wire-Format-Reference]]. That page is the authoritative reference and stays in sync with `ArgusTransfer/Protocol/`.
 
 ### Message Model
 

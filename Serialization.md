@@ -127,6 +127,18 @@ var response = await client.PostAsync("/upload", stream, "application/octet-stre
 
 The server enforces `MaxRequestBodySize` on chunked bodies to prevent denial-of-service via unbounded streams.
 
+### Structured Error Bodies
+
+For machine-readable error responses, `ArgusProblemDetails` (a thin RFC 7807 model under `ArgusTransfer.Protocol`) ships with low-level `ToJson()` / `FromJson()` round-tripping and a `ToResponse()` helper that emits an `ArgusResponse` with the JSON body and `Content-Type: application/problem+json` already set:
+
+```csharp
+context.Response = ArgusProblemDetails
+    .BadRequest("name is required")
+    .ToResponse();
+```
+
+See [[Error Handling|Error-Handling]] for the full property model, the per-status factory methods (`BadRequest`, `NotFound`, ...), client-side parsing, and the supported `Extensions` value types.
+
 ### Content Negotiation Flow
 
 When a request arrives at the server:

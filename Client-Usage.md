@@ -131,6 +131,30 @@ request.Headers["X-Custom-Header"] = "custom-value";
 var response = await client.SendAsync(request, cancellationToken: stoppingToken);
 ```
 
+### Validating Success Status
+
+Each verb method has an `EnsureSuccessAsync`-suffixed counterpart that throws `ArgusRequestException` on a non-2xx response, eliminating an explicit status check at every call site:
+
+```csharp
+// Throws on 4xx / 5xx; returns the ArgusResponse on 2xx.
+var response = await this.client.GetEnsureSuccessAsync("/items/123");
+var item = JsonSerializer.Deserialize<SampleItem>(response.Body);
+```
+
+The 16 overloads mirror the existing methods exactly (including query-parameter and `Stream`-body variants):
+
+- `SendEnsureSuccessAsync`
+- `GetEnsureSuccessAsync` / `PostEnsureSuccessAsync` / `PutEnsureSuccessAsync` / `PatchEnsureSuccessAsync` / `DeleteEnsureSuccessAsync` / `HeadEnsureSuccessAsync`
+
+Equivalently, for a single request, you can call `EnsureSuccessStatusCode()` on the response yourself:
+
+```csharp
+var response = (await this.client.GetAsync("/items/123"))
+    .EnsureSuccessStatusCode();
+```
+
+The non-`EnsureSuccess` methods never throw on non-2xx -- they always return the response and leave the decision to the caller. See [[Error Handling|Error-Handling]] for the full overload list, the `ArgusRequestException` shape, and producing structured error bodies via `ArgusProblemDetails`.
+
 ### Reading Responses
 
 The `ArgusResponse` provides:

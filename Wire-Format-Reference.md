@@ -1,0 +1,148 @@
+## Wire Format Reference
+
+This page is the authoritative reference for the **ARGUS/1.0** text protocol -- the verbs, status codes, header names, body encoding, and correlation semantics that ArgusTransfer transmits over a named pipe. For a narrative overview and the request flow through the framework, see [[Architecture and Protocol|Architecture-And-Protocol]].
+
+All values listed here are sourced verbatim from the production code (`ArgusTransfer/Protocol/`). If the table on this page disagrees with the source, the source wins -- please file an issue.
+
+### Request Line
+
+Every request begins with a single line:
+
+```
+{VERB} {ROUTE} ARGUS/1.0\r\n
+```
+
+- `{VERB}` is one of the values in the Verbs table below (uppercase, case-sensitive on the wire).
+- `{ROUTE}` may include a query string (`?key=value&key2=value2`); query parameters are also surfaced separately on `ArgusRequest.QueryParameters`.
+
+### Response Status Line
+
+Every response begins with a single line:
+
+```
+ARGUS/1.0 {Code} {ReasonPhrase}\r\n
+```
+
+- `{Code}` is the numeric value of an `ArgusStatusCode`.
+- `{ReasonPhrase}` is the canonical phrase from `ArgusStatusCodeExtensions.ToReasonPhrase()` -- see the Status Codes table.
+
+### Standard Headers
+
+All five header names are exposed as `public const string` values on `ArgusHeaderNames`. Header lines follow the request or status line, terminated by a blank line:
+
+| Header | Constant | Purpose |
+|--------|----------|---------|
+| `X-Correlation-Token` | `ArgusHeaderNames.CorrelationToken` | A `Guid` that uniquely identifies the request/response exchange. The router automatically stamps the request's token on the response. |
+| `X-Timestamp` | `ArgusHeaderNames.Timestamp` | ISO 8601 timestamp of when the message was created. |
+| `Content-Type` | `ArgusHeaderNames.ContentType` | MIME type of the body (e.g., `text/plain`, `application/json`, `application/problem+json`). |
+| `Content-Length` | `ArgusHeaderNames.ContentLength` | Size of the body in bytes when the body is sent inline (not chunked). |
+| `Accept` | `ArgusHeaderNames.Accept` | The preferred response content type. The server returns `406 NotAcceptable` if no registered serializer matches. |
+
+A message that carries a streamed body sends `Transfer-Encoding: chunked` instead of `Content-Length`. See **Body Encoding** below.
+
+Custom headers are supported -- write any key into `ArgusRequest.Headers` or `ArgusResponse.Headers` and the wire serializers transmit them verbatim.
+
+### Verbs
+
+The `ArgusVerb` enum defines the six supported verbs:
+
+| Verb | Purpose |
+|------|---------|
+| `GET` | Retrieve a resource or collection of resources. |
+| `POST` | Create a new resource. |
+| `PUT` | Replace an existing resource. |
+| `PATCH` | Partially update an existing resource. |
+| `HEAD` | Retrieve metadata about a resource without the body. |
+| `DELETE` | Delete an existing resource. |
+
+The router automatically strips the body from the response of a successful `HEAD` request after the handler executes.
+
+### Status Codes
+
+The `ArgusStatusCode` enum defines thirteen status codes. The reason phrase column is exactly what the server emits on the wire (and what `ArgusRequestException.ReasonPhrase` will carry on the client).
+
+| Code | Name | Reason Phrase | When to use |
+|-----:|------|---------------|-------------|
+| 200 | `Ok` | `OK` | Request succeeded; the body (if any) is the resource. |
+| 201 | `Created` | `Created` | A new resource was created; the body is typically the new resource. |
+| 204 | `NoContent` | `No Content` | Request succeeded; intentionally no body. |
+| 400 | `BadRequest` | `Bad Request` | The request was malformed or contained invalid data. |
+| 401 | `Unauthorized` | `Unauthorized` | The request lacks valid authentication credentials. |
+| 403 | `Forbidden` | `Forbidden` | The authenticated caller lacks permission for the requested resource. |
+| 404 | `NotFound` | `Not Found` | The requested resource or route was not found. The router returns this when no template matches. |
+| 406 | `NotAcceptable` | `Not Acceptable` | The server cannot produce a response matching the `Accept` header. |
+| 409 | `Conflict` | `Conflict` | The request conflicts with the current state of the resource. |
+| 422 | `UnprocessableEntity` | `Unprocessable Entity` | Syntactically valid but the body failed semantic validation. |
+| 500 | `InternalServerError` | `Internal Server Error` | An unexpected error occurred on the server. |
+| 501 | `NotImplemented` | `Not Implemented` | The route matched but the verb is not registered. The router returns this automatically. |
+| 503 | `ServiceUnavailable` | `Service Unavailable` | The server is temporarily unable to handle the request. |
+
+`ArgusStatusCodeExtensions.TryParse(int code, out ArgusStatusCode statusCode)` parses a numeric code back into the enum.
+
+### Body Encoding
+
+A message carries its payload **either** inline with `Content-Length` **or** streamed with `Transfer-Encoding: chunked` -- never both.
+
+#### Content-Length body
+
+```
+Content-Length: {byteCount}
+Content-Type: text/plain
+
+{body}
+```
+
+This is the default path used when `ArgusRequest.Body` / `ArgusResponse.Body` is set to a string. The `IArgusBodySerializer` registered for the `Content-Type` is invoked to read or write the string.
+
+#### Chunked transfer encoding
+
+When `BodyStream` is set instead of `Body`, the wire serializer emits:
+
+```
+Transfer-Encoding: chunked
+Content-Type: application/octet-stream
+
+{hex-chunk-size}\r\n
+{chunk-data}\r\n
+...
+0\r\n
+\r\n
+```
+
+The default chunk size is 8 KiB. The reader (`ArgusChunkedEncoding.ReadChunked` / `ReadChunkedAsync`) validates the chunk-size header with `int.TryParse` against `NumberStyles.HexNumber` and rejects negative values, throwing `FormatException` for malformed sizes. A configurable `maxBodySize` cap throws `InvalidOperationException` if the cumulative chunked body exceeds the limit. Both checks defend against denial-of-service via a hostile sender.
+
+### Correlation Tokens
+
+Every `ArgusRequest` is created with a fresh `Guid` in `CorrelationToken`. The router stamps that same token onto the `ArgusResponse` after the handler completes, so a client can correlate responses to their originating requests. The token is also surfaced on `ArgusContext.CorrelationToken` for handlers and middleware that want to log or thread it through.
+
+### Example Wire Exchange
+
+**Request:**
+
+```
+POST /sampleitems ARGUS/1.0
+X-Correlation-Token: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+X-Timestamp: 2026-03-28T10:30:00.0000000Z
+Content-Type: application/json
+Content-Length: 42
+
+{"name":"Widget","description":"A widget"}
+```
+
+**Response:**
+
+```
+ARGUS/1.0 201 Created
+X-Correlation-Token: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+X-Timestamp: 2026-03-28T10:30:00.1234567Z
+Content-Type: application/json
+Content-Length: 89
+
+{"id":"f7e6d5c4-b3a2-1098-7654-321fedcba098","name":"Widget","description":"A widget"}
+```
+
+### See also
+
+- [[Architecture and Protocol|Architecture-And-Protocol]] -- request flow, message model, narrative overview
+- [[Serialization]] -- body serializers and content-type negotiation
+- [[Error Handling|Error-Handling]] -- what happens when a status code is non-success
