@@ -28,19 +28,22 @@ ARGUS/1.0 {Code} {ReasonPhrase}\r\n
 
 ### Standard Headers
 
-All five header names are exposed as `public const string` values on `ArgusHeaderNames`. Header lines follow the request or status line, terminated by a blank line:
+The standard header names are exposed as `public const string` values on `ArgusHeaderNames`. Header lines follow the request or status line, terminated by a blank line. Header names are case-insensitive.
 
 | Header | Constant | Purpose |
 |--------|----------|---------|
 | `X-Correlation-Token` | `ArgusHeaderNames.CorrelationToken` | A `Guid` that uniquely identifies the request/response exchange. The router automatically stamps the request's token on the response. |
 | `X-Timestamp` | `ArgusHeaderNames.Timestamp` | ISO 8601 timestamp of when the message was created. |
 | `Content-Type` | `ArgusHeaderNames.ContentType` | MIME type of the body (e.g., `text/plain`, `application/json`, `application/problem+json`). |
-| `Content-Length` | `ArgusHeaderNames.ContentLength` | Size of the body in bytes when the body is sent inline (not chunked). |
+| `Content-Length` | `ArgusHeaderNames.ContentLength` | Size of the body **in bytes** (UTF-8 encoded, after compression) when the body is sent inline (not chunked). |
 | `Accept` | `ArgusHeaderNames.Accept` | The preferred response content type. The server returns `406 NotAcceptable` if no registered serializer matches. |
+| `Authorization` | `ArgusHeaderNames.Authorization` | The client's credentials as `{scheme} {parameter}`, e.g. `Bearer token123`. See [[Authentication]]. |
+| `Content-Encoding` | `ArgusHeaderNames.ContentEncoding` | The encoding the body is compressed with, e.g. `gzip`. See [[Compression]]. |
+| `Accept-Encoding` | `ArgusHeaderNames.AcceptEncoding` | The encodings the client accepts for the response body, e.g. `gzip`; `q=0` excludes an encoding and `*` accepts any. |
 
 A message that carries a streamed body sends `Transfer-Encoding: chunked` instead of `Content-Length`. See **Body Encoding** below.
 
-Custom headers are supported -- write any key into `ArgusRequest.Headers` or `ArgusResponse.Headers` and the wire serializers transmit them verbatim.
+Custom headers are supported -- write any key into `ArgusRequest.Headers` or `ArgusResponse.Headers` and the wire serializers transmit them verbatim. Header values must not contain carriage returns or line feeds; `ArgusRequest.Authorization` and `SetAuthorization` reject them, but values written directly into `Headers` are not validated.
 
 ### Verbs
 
@@ -83,6 +86,8 @@ The `ArgusStatusCode` enum defines thirteen status codes. The reason phrase colu
 
 A message carries its payload **either** inline with `Content-Length` **or** streamed with `Transfer-Encoding: chunked` -- never both.
 
+The header block is UTF-8 text with `\r\n` line endings (readers also accept `\n`). The body is **binary**: `Content-Length` and chunk sizes count bytes, and the client and pipe host read and write bodies as raw bytes, so non-ASCII text and arbitrary binary data round-trip exactly. A string body is encoded as UTF-8. A body that ends before its announced length (for example because the connection closed) raises `EndOfStreamException`.
+
 #### Content-Length body
 
 ```
@@ -109,7 +114,23 @@ Content-Type: application/octet-stream
 \r\n
 ```
 
-The default chunk size is 8 KiB. The reader (`ArgusChunkedEncoding.ReadChunked` / `ReadChunkedAsync`) validates the chunk-size header with `int.TryParse` against `NumberStyles.HexNumber` and rejects negative values, throwing `FormatException` for malformed sizes. A configurable `maxBodySize` cap throws `InvalidOperationException` if the cumulative chunked body exceeds the limit. Both checks defend against denial-of-service via a hostile sender.
+`{hex-chunk-size}` is the number of bytes in the chunk; chunk data is raw bytes followed by `\r\n`. The default chunk size is 8 KiB. The reader validates the chunk-size line as a non-negative hexadecimal number, throwing `FormatException` for malformed sizes or chunk data that is not followed by `\r\n`. A configurable `maxBodySize` cap throws `InvalidOperationException` if the cumulative chunked body exceeds the limit, and large chunks are read in bounded pieces. These checks defend against denial-of-service via a hostile sender.
+
+#### Compressed bodies
+
+When a message has a `Content-Encoding` header, the body is compressed with that encoding before framing: `Content-Length` announces the compressed size, and a streamed body's chunks carry compressed bytes. The receiver decompresses the body and removes the `Content-Encoding` header. See [[Compression]].
+
+```
+POST /reports ARGUS/1.0
+X-Correlation-Token: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+X-Timestamp: 2026-03-28T10:30:00.0000000Z
+Accept-Encoding: gzip
+Content-Encoding: gzip
+Content-Type: text/plain
+Content-Length: 318
+
+{318 bytes of gzip data}
+```
 
 ### Correlation Tokens
 

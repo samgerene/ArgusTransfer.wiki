@@ -22,6 +22,17 @@ With automatic retries (see [Automatic Retries](#automatic-retries)):
 services.AddArgusClient("mypipe", TimeSpan.FromSeconds(60), retry => retry.MaxRetries = 3);
 ```
 
+Configuring each created client directly (timeout, retry policy, compression, …):
+
+```csharp
+services.AddArgusClient("mypipe", client =>
+{
+    client.DefaultTimeout = TimeSpan.FromSeconds(60);
+    client.RetryPolicy = new ArgusRetryPolicy();
+    client.Compression.Enabled = true;
+});
+```
+
 The client is registered as **transient**. Each request creates a new named pipe connection. If an `IArgusBodySerializerRegistry` is registered (e.g., via `AddArgusPipeHost` or `AddArgusPlainTextProtocol`), the client uses it automatically.
 
 ### Convenience Methods
@@ -198,6 +209,28 @@ services.AddArgusClient("mypipe", null, retry =>
 ```
 
 > ArgusTransfer implements retries itself rather than depending on Polly, so the package adds no third-party dependency. If you need circuit breakers, hedging or rate limiting, wrap your `IArgusClient` calls in your own Polly `ResiliencePipeline`.
+
+### Authorization
+
+Send credentials with the standard `Authorization` header:
+
+```csharp
+var request = new ArgusRequest { Verb = ArgusVerb.GET, Route = "/items" };
+request.SetAuthorization("Bearer", token);   // Authorization: Bearer <token>
+
+var response = await client.SendAsync(request);
+
+if (response.StatusCode == ArgusStatusCode.Unauthorized)
+{
+    // missing or invalid credentials
+}
+```
+
+Values containing line breaks are rejected. See [[Authentication]] for the server side.
+
+### Compression
+
+With `client.Compression.Enabled = true`, the client accepts gzip-compressed responses and compresses request bodies of at least 1 KB. Compressed responses are decoded transparently. Only enable it against a host that supports compression; see [[Compression]].
 
 ### Low-Level SendAsync
 

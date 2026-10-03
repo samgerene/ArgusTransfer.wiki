@@ -35,6 +35,7 @@ The `ArgusPipeHostOptions` class controls server behavior:
 | `ShutdownDrainTimeout` | `TimeSpan` | 30 seconds | Maximum time to wait for in-flight requests to complete during shutdown |
 | `RequestTimeout` | `TimeSpan` | 60 seconds | Maximum time allowed for a single request handler to execute. Set to `Timeout.InfiniteTimeSpan` to disable |
 | `MaxConcurrentRequests` | `int` | `10` | Maximum number of requests processed concurrently. When the limit is reached, new requests receive 503 ServiceUnavailable |
+| `Compression` | `ArgusCompressionOptions` | disabled | Response compression for clients that accept it; compressed requests are always decoded. See [[Compression]] |
 | `PipeSecurity` | `PipeSecurity` | `null` (default ACL) | The access control list applied to the pipe on Windows. When `null`, a default ACL is applied -- see [Pipe Security](#pipe-security-windows). Ignored on non-Windows platforms |
 
 ### Concurrency Limiting
@@ -111,7 +112,11 @@ If a request includes an `Accept` header, the server checks the `IArgusBodySeria
 
 ### Body Size Limits
 
-Requests with a `Content-Length` header exceeding `MaxRequestBodySize` are rejected with `400 BadRequest` before the body is read.
+Requests with a `Content-Length` header exceeding `MaxRequestBodySize` are rejected with `400 BadRequest` before the body is read. Chunked bodies are rejected as soon as they exceed the limit, and compressed bodies are rejected when their **decompressed** size exceeds it.
+
+### Unhandled Exceptions
+
+If a handler or middleware throws, the host logs the exception and returns a generic `500 Internal Server Error` problem details response -- the connection is never dropped and no exception details are sent. Register `ArgusExceptionHandlerMiddleware` with `services.AddArgusExceptionHandler()` to control the response; see [[Middleware]] and [[Error Handling|Error-Handling]].
 
 ### Graceful Shutdown
 
@@ -139,5 +144,6 @@ services.AddArgusPipeHost(options =>
     options.MaxConcurrentRequests = 50;
     options.RequestTimeout = TimeSpan.FromMinutes(2);
     options.ShutdownDrainTimeout = TimeSpan.FromSeconds(60);
+    options.Compression.Enabled = true;
 });
 ```

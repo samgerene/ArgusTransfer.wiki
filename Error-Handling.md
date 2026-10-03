@@ -10,7 +10,7 @@ For pipe-level failures (timeouts, connection errors, disposed clients) see [[Tr
 |---|---|---|
 | Non-success `ArgusStatusCode` (4xx / 5xx) | `response.StatusCode` | Always -- a response is returned to the caller. |
 | `ArgusRequestException` | thrown from `EnsureSuccessStatusCode()` and the `*EnsureSuccessAsync` client overloads | Only when the caller opts in to validation. |
-| `ArgusProblemDetails` body | `response.Body` (with `Content-Type: application/problem+json`) | When a handler chooses to emit a structured error. |
+| `ArgusProblemDetails` body | `response.Body` (with `Content-Type: application/problem+json`) | When a handler chooses to emit a structured error, for unhandled exceptions (`500`), and for rejected authentication (`401` / `403`). |
 | `TimeoutException` / `ObjectDisposedException` / `IOException` | thrown from `ArgusClient` | Pipe-level concerns -- see [[Troubleshooting]]. Transient `IOException`s can be retried automatically -- see [Automatic Retries](Client-Usage#automatic-retries). |
 
 ### EnsureSuccessStatusCode on ArgusResponse
@@ -210,11 +210,37 @@ var id = ((JsonElement)problem.Extensions["id"]).GetString();
 
 The problem details are serialized to a JSON **string** body up front, and the `Content-Type: application/problem+json` header travels with the response. Body serializers in ArgusTransfer transform strings, so the default `PlainTextArgusBodySerializer` passes the JSON through unchanged -- no JSON body serializer is needed, and none ships with the library.
 
-The framework's own error responses still use plain-text (or empty) bodies: `404 NotFound` / `501 NotImplemented` from the router, and `400 BadRequest`, `406 NotAcceptable` and `503 ServiceUnavailable` from the pipe host. Use `TryRead` rather than assuming every non-2xx response carries problem details.
+Which framework responses carry problem details:
+
+| Response | Source | Body |
+|---|---|---|
+| `500 Internal Server Error` for an unhandled exception | pipe host fallback or `ArgusExceptionHandlerMiddleware` | problem details |
+| `401 Unauthorized` / `403 Forbidden` | `ArgusAuthenticationMiddleware` | problem details |
+| `404 NotFound` / `501 NotImplemented` | router | empty |
+| `400 BadRequest` (body too large, decompressed body too large, unsupported or corrupt `Content-Encoding`) | pipe host | plain text |
+| `406 NotAcceptable` | pipe host | empty |
+| `503 ServiceUnavailable` (concurrency limit, request timeout) | pipe host | plain text |
+
+Use `TryRead` rather than assuming every non-2xx response carries problem details.
+
+### Unhandled exceptions
+
+When a handler or middleware throws, the client always receives a response -- never a dropped connection:
+
+- **Without** `ArgusExceptionHandlerMiddleware`, the pipe host logs the exception and returns a generic `500` problem details response (`detail` = `ArgusExceptionHandlerMiddleware.GenericErrorDetail`, `instance` = correlation token). No exception details are sent.
+- **With** `services.AddArgusExceptionHandler(...)`, the middleware (outermost in the pipeline) produces the `500` and can include the exception message, type and stack trace when `IncludeExceptionDetails` is enabled -- for development only. See [[Middleware]].
+
+The correlation token in `instance` also appears in the server's error log entry, so a client can report it to find the matching log line.
+
+A request that exceeds `RequestTimeout` is cancelled through `context.RequestAborted` and answered with `503 Service Unavailable`, not `500`.
+
+> Before this behavior, an `InvalidOperationException` thrown by a handler was answered with `400 Bad Request` containing the raw exception message, and other exceptions closed the connection (which clients with a retry policy would resend). Both now produce the generic `500`.
 
 ### See also
 
 - [[Client Usage|Client-Usage]] -- the non-throwing verb methods, their overloads, and automatic retries
+- [[Middleware]] -- `ArgusExceptionHandlerMiddleware`
+- [[Authentication]] -- `401` / `403` responses
 - [[Serialization]] -- the `IArgusBodySerializer` contract
 - [[Wire Format Reference|Wire-Format-Reference]] -- status codes and reason phrases
 - [[Troubleshooting]] -- pipe-level failures (timeouts, connection errors)

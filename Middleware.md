@@ -32,6 +32,13 @@ public void AddRoutes(IArgusRouteBuilder app)
 
 Global middleware executes in registration order. The first registered middleware is the outermost layer.
 
+When you use `AddArgusModules()`, two built-in middleware registered through dependency injection are placed **before** any middleware your modules add, regardless of registration order:
+
+1. `ArgusExceptionHandlerMiddleware` -- when `services.AddArgusExceptionHandler()` is called (outermost)
+2. `ArgusAuthenticationMiddleware` -- when `services.AddArgusAuthentication<THandler>()` is called
+3. global middleware added by modules with `app.UseMiddleware(...)`, in registration order
+4. per-endpoint middleware added with `.WithMiddleware(...)`
+
 ### Per-Endpoint Middleware
 
 Per-endpoint middleware runs only for a specific route. Attach it using the `WithMiddleware` method on the endpoint convention builder:
@@ -105,23 +112,43 @@ public void AddRoutes(IArgusRouteBuilder app)
 }
 ```
 
-### Writing Custom Middleware
+### Built-in: ArgusExceptionHandlerMiddleware
 
-#### Example: Authorization Middleware
-
-This middleware checks for an authorization header and short-circuits with `401 Unauthorized` if it is missing:
+Catches unhandled exceptions thrown by later middleware or the endpoint handler, logs them with verb, route and correlation token, and replaces the response with a `500 Internal Server Error` [[problem details|Error-Handling]] response whose `instance` is the correlation token. By default the response contains only a generic message (`ArgusExceptionHandlerMiddleware.GenericErrorDetail`), so no internal details leak to clients.
 
 ```csharp
-public class AuthorizationMiddleware : IArgusMiddleware
+services.AddArgusModules();
+services.AddArgusExceptionHandler(options =>
+{
+    // Adds the exception message, type and stack trace to the response. Development only!
+    options.IncludeExceptionDetails = environment.IsDevelopment();
+});
+```
+
+With `IncludeExceptionDetails`, `detail` is the exception message and the extension members `exceptionType` and `exception` (the full `ToString()`) are added.
+
+Cancellation caused by `context.RequestAborted` (the request timeout or server shutdown) is **not** handled, so the host still answers a timed-out request with `503 Service Unavailable`. Other `OperationCanceledException`s -- e.g. a downstream call timing out -- become `500`.
+
+Even without this middleware, the pipe host never drops the connection on an unhandled exception: it logs it and returns a generic `500` problem details response (see [[Error Handling|Error-Handling]]). Register the middleware to control the response, for example to include details during development.
+
+### Built-in: ArgusAuthenticationMiddleware
+
+Authenticates every request with a pluggable `IArgusAuthenticationHandler`, sets `context.User`, and rejects requests to protected endpoints with `401` or `403` problem details. See [[Authentication]].
+
+### Writing Custom Middleware
+
+#### Example: Short-circuiting
+
+This middleware rejects requests without a custom header and short-circuits with `400 Bad Request` (for authentication, use the built-in [[Authentication]] support instead):
+
+```csharp
+public class RequireClientIdMiddleware : IArgusMiddleware
 {
     public async Task InvokeAsync(ArgusContext context, ArgusRequestDelegate next)
     {
-        if (!context.Request.Headers.ContainsKey("Authorization"))
+        if (!context.Request.Headers.ContainsKey("X-Client-Id"))
         {
-            context.Response = new ArgusResponse
-            {
-                StatusCode = ArgusStatusCode.Unauthorized
-            };
+            context.Response = ArgusProblemDetails.BadRequest("The X-Client-Id header is required.");
             return; // short-circuit -- do not call next
         }
 
@@ -167,3 +194,5 @@ await next(context);
 // In handler
 var userId = (string)context.Items["UserId"];
 ```
+
+The authenticated caller has its own typed property, `context.User` (a `ClaimsPrincipal`), set by `ArgusAuthenticationMiddleware` -- see [[Authentication]].

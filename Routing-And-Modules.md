@@ -116,6 +116,9 @@ The `ArgusContext` object is passed to every handler and middleware. It carries 
 | `RequestAborted` | `CancellationToken` | Triggered when the request is cancelled or timed out |
 | `Items` | `IDictionary<string, object>` | Share data between middleware and the handler |
 | `RequestServices` | `IServiceProvider` | Resolve services from the DI container |
+| `User` | `ClaimsPrincipal` | The authenticated caller, set by `ArgusAuthenticationMiddleware`; `null` for anonymous requests (see [[Authentication]]) |
+
+`ArgusContext.Problem(statusCode, detail, ...)` sets the response to a problem details error with the correlation token as `instance` -- see [[Error Handling|Error-Handling]].
 
 ### Endpoint Convention Builder
 
@@ -123,12 +126,15 @@ Each `MapXxx` method returns an `IArgusEndpointConventionBuilder` for further co
 
 ```csharp
 app.MapGet("/items/{id:Guid}", handler)
-    .WithMetadata("requiresAuth", "true")
-    .WithMiddleware(new MyAuthMiddleware());
+    .WithMetadata("cache", "60")
+    .WithMiddleware(new MyValidationMiddleware());
+
+app.MapGet("/health", healthHandler).AllowAnonymous();
 ```
 
 - `WithMetadata(key, value)` -- attaches key-value metadata accessible via `context.EndpointMetadata`
 - `WithMiddleware(middleware)` -- adds per-endpoint middleware that runs after global middleware
+- `RequireAuthentication()` / `AllowAnonymous()` -- set the `authorize` metadata used by `ArgusAuthenticationMiddleware` (namespace `ArgusTransfer.Authentication`; see [[Authentication]])
 
 ### Routing Behavior
 

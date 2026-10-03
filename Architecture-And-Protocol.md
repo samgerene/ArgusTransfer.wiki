@@ -19,6 +19,7 @@ Router (ArgusRouter)
    |
    v
 Global Middleware Pipeline
+   (exception handler -> authentication -> module middleware)
    |
    v
 Per-Endpoint Middleware
@@ -37,7 +38,7 @@ Client receives ArgusResponse
 
 ### The ARGUS/1.0 Wire Protocol
 
-ARGUS/1.0 is a text-based request/response protocol modeled after HTTP/1.1. Messages are transmitted over named pipes as UTF-8 text.
+ARGUS/1.0 is a request/response protocol modeled after HTTP/1.1. The request or status line and the headers are UTF-8 text; the body is transmitted as raw bytes whose length (`Content-Length` or chunk sizes) is counted in bytes, so text in any language and binary payloads round-trip exactly. Bodies can optionally be compressed (see [[Compression]]).
 
 #### Request Format
 
@@ -61,7 +62,7 @@ ARGUS/1.0 {StatusCode} {ReasonPhrase}\r\n
 
 ### Verbs, Status Codes, and Headers
 
-The full enumerations -- six verbs, thirteen status codes with their canonical reason phrases, and the five standard header names -- live in [[Wire Format Reference|Wire-Format-Reference]]. That page is the authoritative reference and stays in sync with `ArgusTransfer/Protocol/`.
+The full enumerations -- six verbs, thirteen status codes with their canonical reason phrases, and the standard header names -- live in [[Wire Format Reference|Wire-Format-Reference]]. That page is the authoritative reference and stays in sync with `ArgusTransfer/Protocol/`.
 
 ### Message Model
 
@@ -80,7 +81,10 @@ ArgusRequest : ArgusMessage
 ├── Verb : ArgusVerb
 ├── Route : string
 ├── QueryParameters : Dictionary<string, string>
-└── Accept : string
+├── Accept : string
+├── Authorization : string
+├── AuthorizationScheme : string        (read-only, parsed)
+└── AuthorizationParameter : string     (read-only, parsed)
 
 ArgusResponse : ArgusMessage
 └── StatusCode : ArgusStatusCode

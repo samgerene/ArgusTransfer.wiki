@@ -7,8 +7,20 @@ ArgusTransfer handles two layers of serialization: **wire serialization** (the A
 The `ArgusRequestSerializer` and `ArgusResponseSerializer` handle reading and writing the full ARGUS/1.0 wire format. These are used internally by the client and server -- you do not need to interact with them directly in most cases.
 
 Each serializer provides:
+- A **byte-safe `Stream` API**, used by the client and the pipe host: `WriteAsync(Stream, message)` / `ReadAsync(Stream)` (plus `WriteAsync(Stream, response, acceptContentType)` on the response serializer). Bodies are written and read as raw bytes, `Content-Length` and chunk sizes are byte counts, and compressed bodies are supported.
 - A **synchronous string API** for testing and in-memory use: `Write(message)` / `Read(string text)`
-- An **asynchronous stream API** for pipe I/O: `WriteAsync(StreamWriter, message)` / `ReadAsync(StreamReader)`
+- **`StreamWriter` / `StreamReader` overloads**, kept for compatibility: `WriteAsync(StreamWriter, message)` flushes the writer and writes bytes to its `BaseStream` (byte-safe); `ReadAsync(StreamReader)` and `Read(string)` count `Content-Length` in UTF-8 bytes.
+
+Use the `Stream` overloads for transport code. The text-based paths (string, `StreamReader`, synchronous `StreamWriter`) decode chunked data as UTF-8, so they only round-trip streamed bodies that are valid UTF-8 text, and they throw `InvalidOperationException` for a message with a `Content-Encoding`.
+
+| Situation | `Stream` overloads | Text-based overloads |
+|---|---|---|
+| Non-ASCII string body | ✓ | ✓ |
+| Binary streamed body | ✓ | corrupted (non-UTF-8 bytes) |
+| `Content-Encoding` (compression) | ✓ | `InvalidOperationException` |
+| Body shorter than `Content-Length` | `EndOfStreamException` | truncated body returned |
+
+The serializers' `ContentEncodings` property lists the encodings used to compress and decompress bodies on the `Stream` overloads (gzip by default). See [[Compression]].
 
 ### Body Serializers
 

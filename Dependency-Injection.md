@@ -40,7 +40,35 @@ services.AddArgusClient("mypipe", TimeSpan.FromSeconds(60), retry =>
 });
 ```
 
-The action receives an `ArgusRetryPolicy` with its defaults already set; passing `null` leaves retries disabled. This overload also gives the client an `ILogger<ArgusClient>` when logging is registered, so each retry is logged as a warning. See [Automatic Retries](Client-Usage#automatic-retries).
+To configure each created client directly -- timeout, retry policy, compression -- use the overload that takes an `Action<ArgusClient>`:
+
+```csharp
+services.AddArgusClient("mypipe", client =>
+{
+    client.DefaultTimeout = TimeSpan.FromSeconds(60);
+    client.Compression.Enabled = true;
+});
+```
+
+For the retry overload, the action receives an `ArgusRetryPolicy` with its defaults already set; passing `null` leaves retries disabled. This overload also gives the client an `ILogger<ArgusClient>` when logging is registered, so each retry is logged as a warning. See [Automatic Retries](Client-Usage#automatic-retries).
+
+#### AddArgusExceptionHandler
+
+```csharp
+services.AddArgusExceptionHandler();
+services.AddArgusExceptionHandler(options => options.IncludeExceptionDetails = true); // development only
+```
+
+Registers `ArgusExceptionHandlerMiddleware` as a singleton. The router created by `AddArgusModules()` adds it as the **outermost** global middleware, regardless of call order. See [[Middleware]].
+
+#### AddArgusAuthentication&lt;THandler&gt;
+
+```csharp
+services.AddArgusAuthentication<ApiKeyHandler>();
+services.AddArgusAuthentication<ApiKeyHandler>(options => options.RequireAuthentication = false);
+```
+
+Registers `THandler` as the singleton `IArgusAuthenticationHandler` (the first registration wins) and `ArgusAuthenticationMiddleware` as a singleton. The router adds the middleware right after the exception handler and before any module middleware. See [[Authentication]].
 
 #### AddArgusPlainTextProtocol
 
@@ -65,9 +93,11 @@ Host.CreateDefaultBuilder(args)
     .ConfigureServices(services =>
     {
         services.AddArgusModules();                            // 1. Discover modules and build router
-        services.AddArgusPipeHost(o => o.PipeName = "sample"); // 2. Register server (includes plain text protocol)
-        services.AddArgusClient("sample");                     // 3. Register client (optional)
-        services.AddArgusBodySerializer<MySerializer>();        // 4. Add custom serializers (optional)
+        services.AddArgusExceptionHandler();                   // 2. Structured 500s (optional)
+        services.AddArgusAuthentication<ApiKeyHandler>();      // 3. Authentication (optional)
+        services.AddArgusPipeHost(o => o.PipeName = "sample"); // 4. Register server (includes plain text protocol)
+        services.AddArgusClient("sample");                     // 5. Register client (optional)
+        services.AddArgusBodySerializer<MySerializer>();        // 6. Add custom serializers (optional)
     })
     .Build()
     .Run();
@@ -81,6 +111,9 @@ Host.CreateDefaultBuilder(args)
 | `ArgusRouter` | Singleton | `AddArgusModules()` |
 | `ArgusPipeHostBackgroundService` | Singleton (Hosted Service) | `AddArgusPipeHost()` |
 | `IArgusClient` / `ArgusClient` | Transient | `AddArgusClient()` |
+| `ArgusExceptionHandlerMiddleware` | Singleton | `AddArgusExceptionHandler()` |
+| `IArgusAuthenticationHandler` | Singleton | `AddArgusAuthentication<THandler>()` |
+| `ArgusAuthenticationMiddleware` | Singleton | `AddArgusAuthentication<THandler>()` |
 | `PlainTextArgusBodySerializer` | Singleton | `AddArgusPlainTextProtocol()` |
 | `IArgusBodySerializerRegistry` | Singleton | `AddArgusPlainTextProtocol()` |
 | Custom `IArgusBodySerializer` | Per implementation | `AddArgusBodySerializer<T>()` |

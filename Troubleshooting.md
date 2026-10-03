@@ -48,7 +48,7 @@ services.AddArgusClient("myservice", TimeSpan.FromSeconds(30), retry => retry.Ma
 | Exception | Meaning | Where it comes from |
 |---|---|---|
 | `TimeoutException` | The configured per-request or default timeout elapsed before the request completed (including any retries). | `ArgusClient.SendAsync` |
-| `EndOfStreamException` | The server closed the connection before sending a status line -- typically a host restart or crash mid-request. An `IOException`, so retryable. | `ArgusResponseSerializer.ReadAsync` via `ArgusClient` |
+| `EndOfStreamException` | The server closed the connection before sending a status line or before the complete body arrived -- typically a host restart or crash mid-request. An `IOException`, so retryable. | `ArgusResponseSerializer.ReadAsync` via `ArgusClient` |
 | `IOException` | The pipe broke during the request (e.g. "Pipe is broken"). | `ArgusClient.SendAsync` |
 | `FormatException` (client side) | The server sent a malformed or blank status line. Not retried by default. | `ArgusResponseSerializer` |
 | `ObjectDisposedException` | The `ArgusClient` instance was disposed before the request could be sent. | `ArgusClient.SendAsync` |
@@ -122,6 +122,43 @@ Inside a handler:
 - If the client used a stream overload (`PostAsync(route, stream, ...)`), read `context.Request.BodyStream` (or check `context.Request.IsStreamed`). The stream is positioned at the start; consume it once.
 
 Reading `Body` when the request used `BodyStream` (or vice versa) returns `null` / empty. There is no automatic conversion between the two.
+
+### 401 Unauthorized or 403 Forbidden
+
+**Symptom** -- requests that used to work now return `401` or `403` with a problem details body.
+
+`ArgusAuthenticationMiddleware` is registered (`AddArgusAuthentication<THandler>()`) and **every endpoint requires authentication by default**. Check:
+
+1. **Credentials sent?** Set them with `request.SetAuthorization(scheme, parameter)`; the `detail` of the problem details response contains the handler's reason, if it gave one.
+2. **Endpoint meant to be public?** Mark it with `.AllowAnonymous()`, or set `RequireAuthentication = false` and protect selected endpoints with `.RequireAuthentication()`.
+3. **Metadata typo?** An `authorize` metadata value other than `true`/`false` requires authentication.
+4. **`403`** means the handler returned `ArgusAuthenticationResult.Forbidden(...)`: the credentials are valid, but the caller may not access the endpoint.
+
+Each rejection is logged as a warning by `ArgusAuthenticationMiddleware` with the correlation token. See [[Authentication]].
+
+### Compression errors
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `400 Bad Request` "Unsupported Content-Encoding '…'" | The request's `Content-Encoding` is not in the host's `Compression.Encodings`. | Use `gzip`, or register the encoding on the host. |
+| `400 Bad Request` "Decompressed body size exceeds the maximum allowed size …" | The decompressed request is larger than `MaxRequestBodySize` (zip-bomb protection). | Raise `MaxRequestBodySize` if the payload is legitimate. |
+| `400 Bad Request` "The body could not be decoded with Content-Encoding '…'" | Corrupt compressed data. | Check the sender. |
+| `InvalidOperationException` "A body with a Content-Encoding is binary and can only be written and read with the Stream overloads." | A message with `Content-Encoding` went through a text-based serializer overload. | Use `WriteAsync(Stream, …)` / `ReadAsync(Stream, …)`. |
+| Requests to an older host time out or arrive garbled | Client compression is enabled against a host that does not support it. | Disable `client.Compression.Enabled` or upgrade the host. |
+
+See [[Compression]].
+
+### Non-ASCII bodies hang or binary bodies arrive corrupted
+
+**Symptom** (versions up to 1.2.1) -- a request whose body contains non-ASCII characters (e.g. `é`, `€`) hangs until `TimeoutException`, or a binary streamed body arrives larger and corrupted.
+
+Versions up to 1.2.1 counted `Content-Length` in characters on read and converted chunk data to text. Later versions read and write bodies as raw bytes; upgrade both client and host. If you call the serializers yourself, use the `Stream` overloads -- see [[Serialization]].
+
+### Unhandled exceptions return 500
+
+**Symptom** -- a handler bug produces `500 Internal Server Error` with a generic message.
+
+That is by design: the host never sends exception details to clients. Find the error log entry by the correlation token in the response's `instance` field, or register `AddArgusExceptionHandler(o => o.IncludeExceptionDetails = true)` in development. See [[Error Handling|Error-Handling]].
 
 ### See also
 
