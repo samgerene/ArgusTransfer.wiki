@@ -217,11 +217,13 @@ Which framework responses carry problem details:
 | `500 Internal Server Error` for an unhandled exception | pipe host fallback or `ArgusExceptionHandlerMiddleware` | problem details |
 | `401 Unauthorized` / `403 Forbidden` | `ArgusAuthenticationMiddleware` | problem details |
 | `404 NotFound` / `501 NotImplemented` | router | empty |
-| `400 BadRequest` (body too large, decompressed body too large, unsupported or corrupt `Content-Encoding`) | pipe host | plain text |
+| `400 BadRequest` (malformed request, body too large, decompressed body too large, unsupported or corrupt `Content-Encoding`) | pipe host | plain text |
 | `406 NotAcceptable` | pipe host | empty |
 | `503 ServiceUnavailable` (concurrency limit, request timeout) | pipe host | plain text |
 
 Use `TryRead` rather than assuming every non-2xx response carries problem details.
+
+Only violations by the request itself are answered with `400`. The serializers report them as **`ArgusProtocolException`** (namespace `ArgusTransfer.Protocol`, derived from `InvalidOperationException`) -- also on the client, for a response that exceeds a limit or has an unsupported or corrupt `Content-Encoding` -- and a malformed request line or chunk as `FormatException`. Every other failure on the server is a server fault: an exception in a handler, or a handler that sets a `Content-Encoding` the host cannot produce, results in the generic `500`.
 
 ### Unhandled exceptions
 
