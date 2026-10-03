@@ -67,7 +67,7 @@ services.AddArgusPlainTextProtocol();
 
 This is called automatically by `AddArgusPipeHost()`, so you typically do not need to call it explicitly.
 
-**Add a custom body serializer:**
+**Add a custom body serializer** (for example the `JsonArgusBodySerializer` written in the next section -- the library itself ships only `PlainTextArgusBodySerializer`):
 
 ```csharp
 services.AddArgusBodySerializer<JsonArgusBodySerializer>();
@@ -129,15 +129,16 @@ The server enforces `MaxRequestBodySize` on chunked bodies to prevent denial-of-
 
 ### Structured Error Bodies
 
-For machine-readable error responses, `ArgusProblemDetails` (a thin RFC 7807 model under `ArgusTransfer.Protocol`) ships with low-level `ToJson()` / `FromJson()` round-tripping and a `ToResponse()` helper that emits an `ArgusResponse` with the JSON body and `Content-Type: application/problem+json` already set:
+For machine-readable error responses, `ArgusProblemDetails` (an RFC 7807 model under `ArgusTransfer.Protocol`) serializes itself to a JSON string with `System.Text.Json` and sets `Content-Type: application/problem+json` on the response. Because body serializers transform strings, the default `PlainTextArgusBodySerializer` passes that JSON through unchanged -- no extra serializer registration is needed:
 
 ```csharp
-context.Response = ArgusProblemDetails
-    .BadRequest("name is required")
-    .ToResponse();
+context.Response = ArgusProblemDetails.BadRequest("name is required");
+
+// or, with the correlation token as the problem's instance:
+context.Problem(ArgusStatusCode.BadRequest, "name is required");
 ```
 
-See [[Error Handling|Error-Handling]] for the full property model, the per-status factory methods (`BadRequest`, `NotFound`, ...), client-side parsing, and the supported `Extensions` value types.
+See [[Error Handling|Error-Handling]] for the full property model, the factory methods, client-side parsing with `TryRead`, and how `Extensions` are serialized.
 
 ### Content Negotiation Flow
 

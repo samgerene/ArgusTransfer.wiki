@@ -30,6 +30,18 @@ services.AddArgusClient("mypipe", TimeSpan.FromSeconds(60));
 
 Registers `IArgusClient` as a **transient** service backed by `ArgusClient`. If an `IArgusBodySerializerRegistry` is available in the container, the client uses it automatically. See [[Client Usage|Client-Usage]] for details.
 
+An overload adds automatic retries of transient pipe failures:
+
+```csharp
+services.AddArgusClient("mypipe", TimeSpan.FromSeconds(60), retry =>
+{
+    retry.MaxRetries = 3;
+    retry.Strategy = RetryBackoffStrategy.Exponential;
+});
+```
+
+The action receives an `ArgusRetryPolicy` with its defaults already set; passing `null` leaves retries disabled. This overload also gives the client an `ILogger<ArgusClient>` when logging is registered, so each retry is logged as a warning. See [Automatic Retries](Client-Usage#automatic-retries).
+
 #### AddArgusPlainTextProtocol
 
 ```csharp
@@ -41,7 +53,7 @@ Registers `PlainTextArgusBodySerializer` as a singleton and adds it to the `IArg
 #### AddArgusBodySerializer&lt;T&gt;
 
 ```csharp
-services.AddArgusBodySerializer<JsonArgusBodySerializer>();
+services.AddArgusBodySerializer<JsonArgusBodySerializer>(); // your own IArgusBodySerializer implementation
 ```
 
 Registers an additional `IArgusBodySerializer` implementation. Uses `TryAddEnumerable` to avoid duplicate registrations. See [[Serialization]] for writing custom serializers.

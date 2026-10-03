@@ -16,6 +16,12 @@ With a custom default timeout:
 services.AddArgusClient("mypipe", TimeSpan.FromSeconds(60));
 ```
 
+With automatic retries (see [Automatic Retries](#automatic-retries)):
+
+```csharp
+services.AddArgusClient("mypipe", TimeSpan.FromSeconds(60), retry => retry.MaxRetries = 3);
+```
+
 The client is registered as **transient**. Each request creates a new named pipe connection. If an `IArgusBodySerializerRegistry` is registered (e.g., via `AddArgusPipeHost` or `AddArgusPlainTextProtocol`), the client uses it automatically.
 
 ### Convenience Methods
@@ -114,6 +120,85 @@ var response = await client.GetAsync(
     cancellationToken: stoppingToken);
 ```
 
+The timeout covers the whole call: connecting, sending, receiving and -- when retries are enabled -- every retry and the delays between them.
+
+### Automatic Retries
+
+Named pipes can fail transiently, most commonly when the pipe breaks because the server restarts mid-request. `ArgusClient` can retry such failures automatically. Retries are **disabled by default** (`client.RetryPolicy` is `null`).
+
+> Waiting for a server that hasn't started yet, or for a free pipe instance when all are busy, does not need retries: `ArgusClient` already keeps waiting to connect until the timeout expires.
+
+Enable retries through dependency injection:
+
+```csharp
+services.AddArgusClient("mypipe", TimeSpan.FromSeconds(30), retry =>
+{
+    retry.MaxRetries = 3;
+    retry.InitialDelay = TimeSpan.FromMilliseconds(100);
+    retry.Strategy = RetryBackoffStrategy.Exponential;
+});
+```
+
+or directly on a client instance:
+
+```csharp
+using var client = new ArgusClient("mypipe")
+{
+    RetryPolicy = new ArgusRetryPolicy { MaxRetries = 5 },
+    Logger = loggerFactory.CreateLogger<ArgusClient>()
+};
+```
+
+#### ArgusRetryPolicy
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `MaxRetries` | `int` | `3` | Maximum number of retries after the first attempt. `0` disables retries. |
+| `InitialDelay` | `TimeSpan` | 100 ms | Delay before the first retry; later delays derive from it according to `Strategy`. |
+| `MaxDelay` | `TimeSpan` | 10 s | Upper bound for any single delay. |
+| `Strategy` | `RetryBackoffStrategy` | `Exponential` | How the delay grows (see below). |
+| `RetryNonIdempotentRequests` | `bool` | `false` | Also retry `POST` and `PATCH` after the request was sent. |
+| `ShouldRetry` | `Func<Exception, bool>` | `ArgusRetryPolicy.IsTransient` | Decides whether an exception is transient. The default accepts any `IOException`, including a broken pipe and an `EndOfStreamException` for a connection closed before the response arrived. |
+
+Negative values and undefined strategies are rejected with `ArgumentOutOfRangeException`.
+
+| `RetryBackoffStrategy` | Delay before retry *n* | With the defaults (retries 1, 2, 3) |
+|---|---|---|
+| `Fixed` | `InitialDelay` | 100, 100, 100 ms |
+| `Linear` | *n* × `InitialDelay` | 100, 200, 300 ms |
+| `Exponential` | 2^(*n*-1) × `InitialDelay` | 100, 200, 400 ms |
+
+`policy.GetDelay(n)` returns the delay for retry *n*, capped at `MaxDelay`.
+
+#### What gets retried
+
+| Situation | Retried? |
+|---|---|
+| Failure while connecting, before anything was sent | Yes |
+| Failure after sending a `GET`, `HEAD`, `PUT` or `DELETE` | Yes |
+| Failure after sending a `POST` or `PATCH` | Only with `RetryNonIdempotentRequests = true` -- the server may already have processed the request |
+| Failure after sending a streamed body (`BodyStream`) | Only if the stream is seekable; it is rewound to its original position before the retry |
+| `TimeoutException` or `OperationCanceledException` | Never, regardless of `ShouldRetry` |
+| Non-2xx responses (`404`, `500`, ...) | Never -- they are valid responses, not transport failures |
+
+Cancelling the `CancellationToken` also stops the client from waiting between retries. When the timeout expires during a delay, the call throws `TimeoutException`. When all retries are used up, the last exception is rethrown.
+
+#### Logging
+
+Each retry is logged as a warning, including the exception, verb, route, pipe name, retry number and delay. `AddArgusClient` sets `ILogger<ArgusClient>` automatically when logging is registered. Without logging, the client uses `NullLogger`.
+
+#### Custom retry conditions
+
+```csharp
+services.AddArgusClient("mypipe", null, retry =>
+{
+    // Only retry when the server closed the connection before sending a response
+    retry.ShouldRetry = ex => ex is EndOfStreamException;
+});
+```
+
+> ArgusTransfer implements retries itself rather than depending on Polly, so the package adds no third-party dependency. If you need circuit breakers, hedging or rate limiting, wrap your `IArgusClient` calls in your own Polly `ResiliencePipeline`.
+
 ### Low-Level SendAsync
 
 For full control, build an `ArgusRequest` manually and send it with `SendAsync`:
@@ -153,7 +238,22 @@ var response = (await this.client.GetAsync("/items/123"))
     .EnsureSuccessStatusCode();
 ```
 
-The non-`EnsureSuccess` methods never throw on non-2xx -- they always return the response and leave the decision to the caller. See [[Error Handling|Error-Handling]] for the full overload list, the `ArgusRequestException` shape, and producing structured error bodies via `ArgusProblemDetails`.
+The non-`EnsureSuccess` methods never throw on non-2xx -- they always return the response and leave the decision to the caller. See [[Error Handling|Error-Handling]] for the full overload list, the `ArgusRequestException` shape, and structured error bodies via `ArgusProblemDetails`.
+
+### Reading Problem Details
+
+When a handler returns an RFC 7807 problem-details body (`Content-Type: application/problem+json`), read it with `ArgusProblemDetails.TryRead`:
+
+```csharp
+var response = await client.GetAsync("/items/123");
+
+if (ArgusProblemDetails.TryRead(response, out var problem))
+{
+    Console.WriteLine($"{problem.Status} {problem.Title}: {problem.Detail}");
+}
+```
+
+See [[Error Handling|Error-Handling]] for producing problem details on the server and reading extension members.
 
 ### Reading Responses
 

@@ -35,6 +35,7 @@ The `ArgusPipeHostOptions` class controls server behavior:
 | `ShutdownDrainTimeout` | `TimeSpan` | 30 seconds | Maximum time to wait for in-flight requests to complete during shutdown |
 | `RequestTimeout` | `TimeSpan` | 60 seconds | Maximum time allowed for a single request handler to execute. Set to `Timeout.InfiniteTimeSpan` to disable |
 | `MaxConcurrentRequests` | `int` | `10` | Maximum number of requests processed concurrently. When the limit is reached, new requests receive 503 ServiceUnavailable |
+| `PipeSecurity` | `PipeSecurity` | `null` (default ACL) | The access control list applied to the pipe on Windows. When `null`, a default ACL is applied -- see [Pipe Security](#pipe-security-windows). Ignored on non-Windows platforms |
 
 ### Concurrency Limiting
 
@@ -63,6 +64,46 @@ app.MapGet("/long-operation", async context =>
     };
 });
 ```
+
+### Pipe Security (Windows)
+
+On Windows the host creates every pipe instance with an explicit access control list, so that clients in other logon sessions can connect. A typical case is a client running in a user's desktop session that talks to a host running as a Windows service under LocalSystem.
+
+When `PipeSecurity` is `null` (the default), the host applies this ACL:
+
+| Identity | Rights | Why |
+|---|---|---|
+| The account running the host | `FullControl` | Includes `CreateNewInstance`, which the host needs to create the next pipe instance after each connection |
+| Authenticated Users | `ReadWrite`, `Synchronize` | Lets any signed-in user's client connect |
+
+To restrict access further -- for example to a specific group -- supply your own `PipeSecurity`. Keep `FullControl` (or at least `CreateNewInstance`) for the account running the host. Without it, the host can serve only the first connection and then fails to create new pipe instances:
+
+```csharp
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
+
+services.AddArgusPipeHost(options =>
+{
+    options.PipeName = "myservice";
+
+    var security = new PipeSecurity();
+
+    // The account running the host must be able to create new pipe instances
+    using var current = WindowsIdentity.GetCurrent();
+    security.AddAccessRule(new PipeAccessRule(current.User, PipeAccessRights.FullControl, AccessControlType.Allow));
+
+    // Only members of this group may connect as clients
+    security.AddAccessRule(new PipeAccessRule(
+        new SecurityIdentifier("S-1-5-21-...-1234"),
+        PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize,
+        AccessControlType.Allow));
+
+    options.PipeSecurity = security;
+});
+```
+
+On Linux and macOS, named pipes are UNIX domain sockets and `PipeSecurity` is ignored. Access there is controlled by file-system permissions on the socket.
 
 ### Content Negotiation
 

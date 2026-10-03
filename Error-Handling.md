@@ -11,7 +11,7 @@ For pipe-level failures (timeouts, connection errors, disposed clients) see [[Tr
 | Non-success `ArgusStatusCode` (4xx / 5xx) | `response.StatusCode` | Always -- a response is returned to the caller. |
 | `ArgusRequestException` | thrown from `EnsureSuccessStatusCode()` and the `*EnsureSuccessAsync` client overloads | Only when the caller opts in to validation. |
 | `ArgusProblemDetails` body | `response.Body` (with `Content-Type: application/problem+json`) | When a handler chooses to emit a structured error. |
-| `TimeoutException` / `ObjectDisposedException` | thrown from `ArgusClient` | Pipe-level concerns -- see [[Troubleshooting]]. |
+| `TimeoutException` / `ObjectDisposedException` / `IOException` | thrown from `ArgusClient` | Pipe-level concerns -- see [[Troubleshooting]]. Transient `IOException`s can be retried automatically -- see [Automatic Retries](Client-Usage#automatic-retries). |
 
 ### EnsureSuccessStatusCode on ArgusResponse
 
@@ -88,62 +88,94 @@ The non-`EnsureSuccess` methods on `ArgusClient` never throw on non-2xx -- they 
 
 ### ArgusProblemDetails (RFC 7807)
 
-`ArgusProblemDetails` is a structured error body modelled after [RFC 7807](https://www.rfc-editor.org/rfc/rfc7807). It's the recommended way to ship machine-readable error context to clients.
+`ArgusProblemDetails` (namespace `ArgusTransfer.Protocol`) is a structured error body modelled after [RFC 7807](https://www.rfc-editor.org/rfc/rfc7807). It's the recommended way to ship machine-readable error context to clients.
 
 #### Properties
 
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `Type` | `string` | `"about:blank"` | A URI reference identifying the problem type. |
-| `Title` | `string` | `null` | Short, human-readable summary. |
-| `Status` | `int` | `0` | Numeric status code (matches `(int)ArgusStatusCode`). |
-| `Detail` | `string` | `null` | Human-readable explanation specific to this occurrence. |
-| `Instance` | `string` | `null` | URI / correlation token / request identifier for this specific occurrence. |
-| `Extensions` | `IDictionary<string, object>` | empty | Additional members serialized at the top level of the JSON object. |
+| Property | Type | Description |
+|---|---|---|
+| `Type` | `string` | A URI or identifier for the error category. The factories default it to `"about:blank"` (`ArgusProblemDetails.DefaultType`). |
+| `Title` | `string` | Short, human-readable summary. The factories default it to the status code's reason phrase. |
+| `Status` | `int` | Numeric status code (matches `(int)ArgusStatusCode`). |
+| `Detail` | `string` | Human-readable explanation specific to this occurrence. |
+| `Instance` | `string` | Identifier for this specific occurrence -- typically the request's correlation token. |
+| `Extensions` | `Dictionary<string, object>` | Additional context, written as **top-level** members of the JSON object (as RFC 7807 specifies), not nested under an `Extensions` key. |
 
-The associated MIME type constant is `ArgusProblemDetails.ProblemContentType` (`"application/problem+json"`).
+Constants:
 
-#### Static factories
+| Constant | Value |
+|---|---|
+| `ArgusProblemDetails.ContentType` | `"application/problem+json"` |
+| `ArgusProblemDetails.DefaultType` | `"about:blank"` |
 
-For each non-2xx status code there's a factory method that pre-populates `Status` and a default `Title` (the canonical reason phrase). All accept optional `detail`, `title`, and `type` overrides:
+Problem details are serialized with `System.Text.Json`. Standard members are written in lower case (`type`, `title`, `status`, `detail`, `instance`) and members whose value is `null` are omitted:
 
-```csharp
-ArgusProblemDetails.BadRequest("name is required")
-ArgusProblemDetails.Unauthorized()
-ArgusProblemDetails.Forbidden()
-ArgusProblemDetails.NotFound("no item with id 7 exists")
-ArgusProblemDetails.NotAcceptable()
-ArgusProblemDetails.Conflict("item already exists")
-ArgusProblemDetails.UnprocessableEntity("price must be positive")
-ArgusProblemDetails.InternalServerError()
-ArgusProblemDetails.NotImplemented()
-ArgusProblemDetails.ServiceUnavailable()
+```json
+{"type":"about:blank","title":"Bad Request","status":400,"detail":"Validation failed","field":"name"}
 ```
 
-#### Producing a problem-details response
+#### Producing a problem-details response in a handler
 
-Inside a handler, build the problem details and call `ToResponse()` to convert it into an `ArgusResponse` with the JSON body and the `application/problem+json` content type already set:
+The simplest option is `ArgusContext.Problem(...)`. It assigns `context.Response` (and also returns it) and fills `Instance` with the request's correlation token:
 
 ```csharp
-app.MapPost("/sampleitems", context =>
+app.MapGet("/sampleitems/{id:Guid}", context =>
 {
-    if (string.IsNullOrWhiteSpace(context.Request.Body))
-    {
-        var problem = ArgusProblemDetails.BadRequest("body is required");
-        problem.Instance = context.CorrelationToken.ToString();
+    var id = context.RouteValues["id"];
 
-        context.Response = problem.ToResponse();
-        return Task.CompletedTask;
-    }
+    context.Problem(
+        ArgusStatusCode.NotFound,
+        $"no item with id {id} exists",
+        new Dictionary<string, object> { ["id"] = id });
 
-    // ... happy path
     return Task.CompletedTask;
 });
 ```
 
+`Problem(statusCode, detail, extensions, title, type)` -- only `statusCode` is required.
+
+Alternatively, use one of the static factories. Each one returns a ready `ArgusResponse` with the status code, the JSON body and `Content-Type: application/problem+json` already set, and takes an optional `detail` and `extensions`:
+
+```csharp
+context.Response = ArgusProblemDetails.BadRequest("name is required");
+context.Response = ArgusProblemDetails.Unauthorized();
+context.Response = ArgusProblemDetails.Forbidden();
+context.Response = ArgusProblemDetails.NotFound("no item with id 7 exists");
+context.Response = ArgusProblemDetails.Conflict("item already exists");
+context.Response = ArgusProblemDetails.UnprocessableEntity("price must be positive", new Dictionary<string, object> { ["field"] = "price" });
+context.Response = ArgusProblemDetails.InternalServerError();
+context.Response = ArgusProblemDetails.ServiceUnavailable();
+```
+
+The factories leave `Instance` empty. For full control -- a custom `type` or `title`, an explicit `instance`, or a status code without a factory -- build the model with `Create(...)` and convert it with `ToResponse()`:
+
+```csharp
+var problem = ArgusProblemDetails.Create(
+    ArgusStatusCode.UnprocessableEntity,
+    detail: "price must be positive",
+    title: "Validation failed",
+    type: "urn:sampleitems:validation",
+    instance: context.CorrelationToken.ToString());
+
+context.Response = problem.ToResponse();
+```
+
+`ToResponse()` throws `InvalidOperationException` when `Status` is not a defined `ArgusStatusCode`.
+
 #### Parsing a problem-details body on the client
 
-The static `ArgusProblemDetails.FromJson(string)` parses a wire body back into the model. Unrecognized top-level members are captured as `JsonElement` values in `Extensions`:
+`ArgusProblemDetails.TryRead(response, out problem)` returns `true` only when the response's `Content-Type` is `application/problem+json` **and** the body parses:
+
+```csharp
+var response = await this.client.GetAsync($"/sampleitems/{id}");
+
+if (ArgusProblemDetails.TryRead(response, out var problem))
+{
+    logger.LogInformation("{Title}: {Detail}", problem.Title, problem.Detail);
+}
+```
+
+`ArgusRequestException` carries the body but not the headers, so in a `catch` block parse the body directly with `TryParse`:
 
 ```csharp
 try
@@ -152,28 +184,37 @@ try
 }
 catch (ArgusRequestException ex) when (ex.StatusCode == ArgusStatusCode.BadRequest)
 {
-    var problem = ArgusProblemDetails.FromJson(ex.ResponseBody);
-    logger.LogInformation("Validation failed: {Detail}", problem.Detail);
+    if (ArgusProblemDetails.TryParse(ex.ResponseBody, out var problem))
+    {
+        logger.LogInformation("Validation failed: {Detail}", problem.Detail);
+    }
 }
 ```
 
-#### Extensions value types
+| Method | On invalid input |
+|---|---|
+| `TryRead(ArgusResponse, out ArgusProblemDetails)` | returns `false` (wrong/missing content type, empty or invalid body) |
+| `TryParse(string, out ArgusProblemDetails)` | returns `false` |
+| `FromJson(string)` | throws `ArgumentNullException` (null) or `JsonException` (invalid JSON) |
+| `ToJson()` | -- serializes the instance |
 
-`ToJson()` writes scalar values directly through `Utf8JsonWriter`. The supported runtime types in `Extensions` are: `string`, `bool`, `int`, `long`, `double`, `decimal`, `Guid`, `DateTime`, `JsonElement`, and `null`. Anything else throws `NotSupportedException` -- callers wanting to embed nested objects can pre-serialize with `JsonSerializer.SerializeToElement(...)` and assign the resulting `JsonElement`.
+#### Extensions values
 
-### Registering the JSON body serializer
-
-`JsonArgusBodySerializer` (content type `application/json`) is shipped alongside the default `PlainTextArgusBodySerializer` but is **not registered automatically**. Register it explicitly when the host should accept JSON request bodies or content-negotiate JSON responses:
+`Extensions` accepts any value `System.Text.Json` can serialize. After parsing, extension values are `JsonElement` instances, so read them with the `JsonElement` accessors:
 
 ```csharp
-services.AddArgusBodySerializer<JsonArgusBodySerializer>();
+var id = ((JsonElement)problem.Extensions["id"]).GetString();
 ```
 
-`application/problem+json` bodies are valid JSON and are accepted by any registered JSON serializer; no separate serializer is required for problem-details payloads.
+#### Content type and body serializers
+
+The problem details are serialized to a JSON **string** body up front, and the `Content-Type: application/problem+json` header travels with the response. Body serializers in ArgusTransfer transform strings, so the default `PlainTextArgusBodySerializer` passes the JSON through unchanged -- no JSON body serializer is needed, and none ships with the library.
+
+The framework's own error responses still use plain-text (or empty) bodies: `404 NotFound` / `501 NotImplemented` from the router, and `400 BadRequest`, `406 NotAcceptable` and `503 ServiceUnavailable` from the pipe host. Use `TryRead` rather than assuming every non-2xx response carries problem details.
 
 ### See also
 
-- [[Client Usage|Client-Usage]] -- the non-throwing verb methods and their overloads
-- [[Serialization]] -- the `IArgusBodySerializer` contract and `JsonArgusBodySerializer`
+- [[Client Usage|Client-Usage]] -- the non-throwing verb methods, their overloads, and automatic retries
+- [[Serialization]] -- the `IArgusBodySerializer` contract
 - [[Wire Format Reference|Wire-Format-Reference]] -- status codes and reason phrases
 - [[Troubleshooting]] -- pipe-level failures (timeouts, connection errors)

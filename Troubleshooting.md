@@ -11,7 +11,7 @@ Things to check:
 1. **Pipe name match.** The server registers a pipe via `services.AddArgusPipeHost(o => o.PipeName = "myservice")`; the client must use the same name in `AddArgusClient("myservice")` or `new ArgusClient("myservice")`.
 2. **Same machine.** ArgusTransfer uses the local `NamedPipeClientStream(".", pipeName, ...)` -- it does not span machines.
 3. **Cross-platform pipe ACLs.** On Linux/macOS, named pipes are mapped to UNIX domain sockets. Ensure the user running the client has read/write access to the socket file the host process created.
-4. **Running on Windows from an elevated host but a non-elevated client.** Default DACLs may block the unprivileged user; either run both processes at the same elevation or configure the pipe ACL to allow the client's identity.
+4. **Windows service and user-session client.** Since 1.2.0 the host applies a default pipe ACL that grants Authenticated Users read/write access, so a client in a normal user session can connect to a host running as a service (e.g. LocalSystem). If you supply your own `ArgusPipeHostOptions.PipeSecurity`, make sure it grants the client's identity `ReadWrite` and `Synchronize` -- see [[Server Configuration|Server-Configuration]]. Anonymous or unauthenticated clients are not covered by the default ACL.
 5. **Server already exited.** A pipe host that crashed during startup leaves no listener. Check the host's logs and the `ArgusLoggingMiddleware` output.
 
 ### TimeoutException from ArgusClient
@@ -29,11 +29,28 @@ var response = await client.GetAsync(
 
 The timeout covers **both** the connect step and the read step -- so a client may time out either because the server isn't listening or because the handler is taking too long. The action log from `ArgusLoggingMiddleware` will tell you which side.
 
+### Intermittent IOException or EndOfStreamException
+
+**Symptom** -- requests occasionally fail with `IOException` ("Pipe is broken") or `EndOfStreamException` ("The stream ended before a status line was received."), usually around a host restart or deployment.
+
+The server went away while the request was in flight. These failures are transient: enable a retry policy on the client so idempotent requests are retried automatically:
+
+```csharp
+services.AddArgusClient("myservice", TimeSpan.FromSeconds(30), retry => retry.MaxRetries = 3);
+```
+
+`POST` and `PATCH` are not retried after they were sent unless you set `RetryNonIdempotentRequests = true`, because the server may already have processed them. See [Automatic Retries](Client-Usage#automatic-retries).
+
+> Starting with the first release after 1.2.1 (the one that introduces `ArgusRetryPolicy`), a connection closed before the response arrives raises `EndOfStreamException` instead of `FormatException("Missing status line.")`. Code that caught `FormatException` for that case should catch `IOException` instead.
+
 ### Telling exceptions apart
 
 | Exception | Meaning | Where it comes from |
 |---|---|---|
-| `TimeoutException` | The configured per-request or default timeout elapsed before the request completed. | `ArgusClient.SendAsync` |
+| `TimeoutException` | The configured per-request or default timeout elapsed before the request completed (including any retries). | `ArgusClient.SendAsync` |
+| `EndOfStreamException` | The server closed the connection before sending a status line -- typically a host restart or crash mid-request. An `IOException`, so retryable. | `ArgusResponseSerializer.ReadAsync` via `ArgusClient` |
+| `IOException` | The pipe broke during the request (e.g. "Pipe is broken"). | `ArgusClient.SendAsync` |
+| `FormatException` (client side) | The server sent a malformed or blank status line. Not retried by default. | `ArgusResponseSerializer` |
 | `ObjectDisposedException` | The `ArgusClient` instance was disposed before the request could be sent. | `ArgusClient.SendAsync` |
 | `ArgusRequestException` | The server replied with a non-2xx status code and the caller used `EnsureSuccessStatusCode()` or an `*EnsureSuccessAsync` overload. | `ArgusResponse.EnsureSuccessStatusCode()` -- see [[Error Handling|Error-Handling]] |
 | `FormatException` | Malformed chunk-size header on a chunked body (`ArgusChunkedEncoding`). | Server-side body read |
@@ -45,7 +62,7 @@ The timeout covers **both** the connect step and the read step -- so a client ma
 
 The server chooses a body serializer by matching the request's `Accept` header (or the response's eventual `Content-Type`) against the registered `IArgusBodySerializerRegistry`. If no serializer is registered for the requested content type, the server returns 406.
 
-Fix: register the serializer at host startup. For JSON, that's:
+Fix: register a serializer for that content type at host startup. The library only ships `PlainTextArgusBodySerializer`; for JSON, register your own implementation (see [[Serialization]] for a `JsonArgusBodySerializer` example):
 
 ```csharp
 services
@@ -111,4 +128,4 @@ Reading `Body` when the request used `BodyStream` (or vice versa) returns `null`
 - [[Error Handling|Error-Handling]] -- 4xx/5xx status codes, `ArgusRequestException`, problem-details bodies
 - [[Wire Format Reference|Wire-Format-Reference]] -- chunked encoding, status codes, header semantics
 - [[Server Configuration|Server-Configuration]] -- pipe-host options
-- [[Client Usage|Client-Usage]] -- timeouts, cancellation, the verb methods
+- [[Client Usage|Client-Usage]] -- timeouts, cancellation, automatic retries, the verb methods
