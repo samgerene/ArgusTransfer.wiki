@@ -5,7 +5,7 @@ This guide walks you through setting up a minimal ArgusTransfer server with a ro
 ### Prerequisites
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download) or later
-- Windows (named pipes are a Windows IPC mechanism)
+- Windows, Linux or macOS. Named pipes are a Windows IPC mechanism; on Linux and macOS, .NET maps them to Unix domain sockets. ArgusTransfer is tested on Windows and Linux; pipe ACLs (`PipeSecurity`) apply to Windows only.
 
 ### 1. Create a New Project
 
@@ -14,10 +14,11 @@ dotnet new console -n MyArgusService
 cd MyArgusService
 ```
 
-Add the ArgusTransfer package:
+Add the ArgusTransfer package and the .NET generic host:
 
 ```bash
 dotnet add package ArgusTransfer
+dotnet add package Microsoft.Extensions.Hosting
 ```
 
 ### 2. Define a Module
