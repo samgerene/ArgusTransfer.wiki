@@ -31,6 +31,7 @@ The `ArgusPipeHostOptions` class controls server behavior:
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `PipeName` | `string` | `"argus"` | The name of the Windows named pipe to listen on |
+| `MaxRequestHeaderSize` | `int` | `32,768` (32 KB) | Maximum size of the request line plus all headers. Larger header blocks are rejected with 400 BadRequest |
 | `MaxRequestBodySize` | `long` | `1,048,576` (1 MB) | Maximum allowed request body size in bytes. Requests exceeding this limit are rejected with 400 BadRequest |
 | `ShutdownDrainTimeout` | `TimeSpan` | 30 seconds | Maximum time to wait for in-flight requests to complete during shutdown |
 | `RequestTimeout` | `TimeSpan` | 60 seconds | Maximum time allowed for a single request handler to execute. Set to `Timeout.InfiniteTimeSpan` to disable |
@@ -109,6 +110,10 @@ On Linux and macOS, named pipes are UNIX domain sockets and `PipeSecurity` is ig
 ### Content Negotiation
 
 If a request includes an `Accept` header, the server checks the `IArgusBodySerializerRegistry` for a matching serializer. If no serializer supports the requested content type, the server returns `406 NotAcceptable`.
+
+### Header Size Limit
+
+The request line and all headers together may not exceed `MaxRequestHeaderSize` (32 KB by default). The host stops reading as soon as the limit is exceeded and answers `400 BadRequest` ("The header block exceeds the maximum allowed size of N bytes."), so a client cannot exhaust the host's memory with an endless header line or an endless number of headers. Chunk-size lines of chunked bodies are limited to 1 KB.
 
 ### Body Size Limits
 

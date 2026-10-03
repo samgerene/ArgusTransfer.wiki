@@ -28,7 +28,7 @@ ARGUS/1.0 {Code} {ReasonPhrase}\r\n
 
 ### Standard Headers
 
-The standard header names are exposed as `public const string` values on `ArgusHeaderNames`. Header lines follow the request or status line, terminated by a blank line. Header names are case-insensitive.
+The standard header names are exposed as `public const string` values on `ArgusHeaderNames`. Header lines follow the request or status line, terminated by a blank line. Header names are case-insensitive. The request or status line plus all header lines may not exceed the reader's `MaxHeaderSize` (32 KB by default; `ArgusPipeHostOptions.MaxRequestHeaderSize` on the host); a larger header block raises `ArgusProtocolException`, which the host answers with `400 Bad Request`.
 
 | Header | Constant | Purpose |
 |--------|----------|---------|
