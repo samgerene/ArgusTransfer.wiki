@@ -232,6 +232,8 @@ When a handler or middleware throws, the client always receives a response -- ne
 
 The correlation token in `instance` also appears in the server's error log entry, so a client can report it to find the matching log line.
 
+The same generic `500` is returned when a handler or middleware completes **without setting `context.Response`** -- a bug in the handler. The host logs an error naming the verb, route and correlation token. Previously this closed the connection, which clients with a retry policy would resend.
+
 A request that exceeds `RequestTimeout` is cancelled through `context.RequestAborted` and answered with `503 Service Unavailable`, not `500`.
 
 > Before this behavior, an `InvalidOperationException` thrown by a handler was answered with `400 Bad Request` containing the raw exception message, and other exceptions closed the connection (which clients with a retry policy would resend). Both now produce the generic `500`.
