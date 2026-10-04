@@ -132,6 +132,12 @@ Content-Length: 318
 {318 bytes of gzip data}
 ```
 
+### Early Responses
+
+The server may respond **before it has read the whole request**: when the request line and headers exceed `MaxRequestHeaderSize`, when `Content-Length` exceeds `MaxRequestBodySize`, or when a chunked body grows beyond it, the host answers `400 Bad Request` right away and closes the connection without reading the rest. A client must therefore read the response while it is still writing the request: the host's pipe is unbuffered on Windows, so a client that finishes writing before it starts reading blocks on its write while the host waits to deliver its response.
+
+`ArgusClient` does this automatically: it reads the response concurrently with writing the request and cancels the remaining write when an early response arrives. Custom clients built on `ArgusRequestSerializer` / `ArgusResponseSerializer` should do the same.
+
 ### Correlation Tokens
 
 Every `ArgusRequest` is created with a fresh `Guid` in `CorrelationToken`. The router stamps that same token onto the `ArgusResponse` after the handler completes, so a client can correlate responses to their originating requests. The token is also surfaced on `ArgusContext.CorrelationToken` for handlers and middleware that want to log or thread it through.
