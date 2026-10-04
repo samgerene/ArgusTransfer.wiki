@@ -133,6 +133,25 @@ var response = await client.GetAsync(
 
 The timeout covers the whole call: connecting, sending, receiving and -- when retries are enabled -- every retry and the delays between them.
 
+### Response Size Limit
+
+By default the client reads response bodies of any size. When the server is not fully trusted, set `MaxResponseBodySize` (in bytes) so a misbehaving server cannot exhaust the client's memory:
+
+```csharp
+using var client = new ArgusClient("myservice")
+{
+    MaxResponseBodySize = 10 * 1024 * 1024 // 10 MB
+};
+```
+
+The limit is applied like the host's `MaxRequestBodySize`:
+
+- A `Content-Length` above the limit is rejected **before** the body is read, so a header such as `Content-Length: 2147483647` does not allocate anything.
+- A chunked body is rejected as soon as it exceeds the limit, so an endless stream ends.
+- A compressed body is rejected when its **decompressed** size exceeds the limit, so a small gzip bomb cannot expand into gigabytes.
+
+A response above the limit throws an `ArgusProtocolException` (an `InvalidOperationException`) from `SendAsync`, `GetAsync` and the other methods. The default retry policy does not retry it. `0` (the default) means no limit, and negative values throw `ArgumentOutOfRangeException`. With dependency injection, set it through the configure overload: `services.AddArgusClient("myservice", client => client.MaxResponseBodySize = 10 * 1024 * 1024)`.
+
 ### Automatic Retries
 
 Named pipes can fail transiently, most commonly when the pipe breaks because the server restarts mid-request. `ArgusClient` can retry such failures automatically. Retries are **disabled by default** (`client.RetryPolicy` is `null`).
