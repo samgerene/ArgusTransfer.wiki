@@ -11,7 +11,7 @@ public interface IArgusModule
 }
 ```
 
-Modules are automatically discovered when you call `services.AddArgusModules()`. This scans the calling assembly for all `IArgusModule` implementations, registers them as transient services, and wires their routes into a singleton `ArgusRouter`.
+Modules are automatically discovered when you call `services.AddArgusModules()`. This scans the calling assembly for all `IArgusModule` implementations, registers them as transient services, and wires their routes into a singleton `ArgusRouter`. For modules in other assemblies, pass those assemblies explicitly: `services.AddArgusModules(typeof(MyModule).Assembly)` -- see [[Dependency Injection|Dependency-Injection]].
 
 ### Registering Routes
 

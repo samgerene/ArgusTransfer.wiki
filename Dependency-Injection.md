@@ -8,9 +8,15 @@ ArgusTransfer integrates with `Microsoft.Extensions.DependencyInjection` through
 
 ```csharp
 services.AddArgusModules();
+services.AddArgusModules(typeof(MyModule).Assembly, typeof(OtherModule).Assembly);
 ```
 
-Scans the calling assembly for all classes implementing `IArgusModule`, registers each as a **transient** service, and registers `ArgusRouter` as a **singleton**. The router automatically calls `AddRoutes` on each discovered module during construction.
+Scans assemblies for all classes implementing `IArgusModule`, registers each as a **transient** service, and registers `ArgusRouter` as a **singleton**. The router automatically calls `AddRoutes` on each discovered module during construction.
+
+- Without arguments, the **calling assembly** is scanned: the assembly whose code calls `AddArgusModules()`. The method is never inlined, so this holds in Release builds too.
+- With assemblies, exactly **the specified assemblies** are scanned. Use this when the modules live in a different assembly than the code that registers them. Passing no assemblies or a `null` assembly throws `ArgumentException`.
+
+Both overloads can be called several times and combined. Each module type and the router are registered only once.
 
 #### AddArgusPipeHost
 

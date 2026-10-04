@@ -85,19 +85,15 @@ The cumulative chunked body size is also bounded by a `maxBodySize` parameter (0
 
 **Symptom** -- the server starts, but no routes are reachable; every request returns `404 NotFound`.
 
-`AddArgusModules()` scans **the calling assembly only** for `IArgusModule` implementations. If your modules live in a separate assembly from the host's `Program.cs`, the scan finds nothing.
+`AddArgusModules()` without arguments scans **the calling assembly only** for `IArgusModule` implementations. If your modules live in a separate assembly from the host's `Program.cs`, the scan finds nothing.
 
-Two ways to fix it:
-
-1. **Move the host wiring into the assembly that contains the modules.** Often the cleanest solution -- the assembly that owns the routes also owns the host bootstrap.
-2. **Register the modules explicitly.** Either call `AddArgusModules()` from inside the assembly that hosts them (e.g., from a static helper), or register modules directly:
+Pass the assemblies that contain the modules:
 
 ```csharp
-services.AddSingleton<IArgusModule, MyModule>();
-services.AddSingleton<IArgusModule, MyOtherModule>();
+services.AddArgusModules(typeof(MyModule).Assembly);
 ```
 
-Either way, confirm at startup with the logging middleware that the routes you expect are wired.
+Then confirm at startup with the logging middleware that the routes you expect are wired.
 
 ### A route doesn't match
 
