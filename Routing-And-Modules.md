@@ -99,7 +99,13 @@ app.MapGet("/blob/{id}", context =>
 });
 ```
 
-A route template that references an unknown constraint name throws `InvalidOperationException("Unknown route constraint: '...'")` when the template is parsed.
+#### Template validation
+
+Route templates are validated when they are registered. `MapGet`, `MapPost` and the other `Map*` methods throw an `ArgumentException` (parameter `routeTemplate`) for a template that references an unknown or empty constraint name (e.g. a typo such as `{id:Giud}`) or contains a parameter without a name (`{}`, `{:Guid}`). A `null` template or handler throws `ArgumentNullException`. Because modules add their routes when the `ArgusRouter` is created, a mistyped template fails at startup instead of when the first request reaches it:
+
+```
+System.ArgumentException: The route template '/items/{id:Giud}' references an unknown route constraint: 'Giud'. Known constraints: Guid, ShortGuid. (Parameter 'routeTemplate')
+```
 
 ### ArgusContext
 
