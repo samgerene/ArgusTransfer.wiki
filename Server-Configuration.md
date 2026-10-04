@@ -144,7 +144,10 @@ When the host is stopped (e.g., via `Ctrl+C` or `IHostApplicationLifetime.StopAp
 
 1. The server stops accepting new pipe connections
 2. In-flight requests are given up to `ShutdownDrainTimeout` to complete
-3. After the timeout, remaining requests are cancelled via their `CancellationToken`
+3. After the timeout, remaining requests are cancelled via `context.RequestAborted` and get a short grace period (5 seconds) to finish
+4. If a handler ignores cancellation and is still running after that, the host logs a warning ("N request(s) did not finish after cancellation …") and completes shutdown without disposing the resources that request still uses, so it can finish cleanly
+
+Handlers that do long-running work should pass `context.RequestAborted` to the operations they await, so shutdown does not have to wait for the grace period.
 
 ### Minimal Configuration Example
 
