@@ -152,6 +152,10 @@ The router evaluates routes in the following order:
 
 For `HEAD` requests, the router automatically strips the body from the response after the handler executes.
 
+#### Performance
+
+Route templates are parsed once, when they are registered, and a request's route is split only once and compared with the parsed templates. Each endpoint's middleware pipeline (global middleware, endpoint middleware and handler) is built on its first request and reused afterwards. Middleware added later with `UseMiddleware` or `WithMiddleware` still takes effect: adding middleware discards the affected cached pipelines, which are rebuilt on the next request. Register middleware at startup (in `AddRoutes`) anyway; the router is not designed to have routes or middleware added while it serves requests.
+
 ### Complete Module Example
 
 This example from the sample application shows a full CRUD module:
