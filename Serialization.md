@@ -59,15 +59,18 @@ public interface IArgusBodySerializerRegistry
     IArgusBodySerializer DefaultSerializer { get; }
 
     bool TryGetSerializer(string contentType, out IArgusBodySerializer serializer);
+
+    IReadOnlyCollection<IArgusBodySerializer> GetSerializers() => [this.DefaultSerializer];
 }
 ```
 
 - `DefaultSerializer` -- the fallback serializer when no content type is specified
 - `TryGetSerializer` -- looks up a serializer matching the given content type
+- `GetSerializers` -- all registered serializers, used to match wildcard media ranges such as `application/*` in an `Accept` header. It has a default implementation, so existing custom registries keep compiling; without an override, wildcards only match the default serializer (exact media types still work through `TryGetSerializer`). `ArgusBodySerializerRegistry` returns every registered serializer.
 
 The server uses the registry to:
 1. Select the appropriate serializer for reading request bodies based on the `Content-Type` header
-2. Validate `Accept` headers -- returning 406 NotAcceptable if no matching serializer is found
+2. Negotiate the response serializer from the `Accept` header -- returning 406 NotAcceptable only if no registered serializer is acceptable (see [Content Negotiation Flow](#content-negotiation-flow))
 
 ### Registering Serializers
 
@@ -157,5 +160,34 @@ See [[Error Handling|Error-Handling]] for the full property model, the factory m
 When a request arrives at the server:
 
 1. If the request has a `Content-Type` header, the registry resolves the appropriate serializer for reading the body
-2. If the request has an `Accept` header, the registry checks for a matching serializer -- if none is found, the server returns **406 NotAcceptable**
-3. If no `Accept` header is present, the default serializer is used for the response body
+2. If the request has an `Accept` header, the server negotiates the response serializer from it -- if no registered serializer is acceptable, the server returns **406 NotAcceptable**
+3. If no `Accept` header is present (the default for a new `ArgusRequest`), any media type is acceptable and the default serializer is used
+4. The response is written with the negotiated serializer, whose content type becomes the response's `Content-Type`. A handler that sets `Content-Type` itself keeps it, and the body is written with the serializer registered for that content type
+
+#### Accept header rules
+
+`Accept` is a comma-separated list of media ranges, each with an optional quality value, as in HTTP:
+
+```
+Accept: application/json, text/plain;q=0.5, */*;q=0.1
+```
+
+- A range is `type/subtype`, `type/*` or `*/*` (`*` alone is read as `*/*`). Matching is case-insensitive, and parameters other than `q` (such as `charset`) are ignored.
+- `q` is a number from 0 to 1 (default 1). `q=0` means "not acceptable" and excludes the matching serializers.
+- A serializer's quality comes from the **most specific** range that matches its content type, so `*/*, text/plain;q=0` accepts everything except plain text.
+- The acceptable serializer with the highest quality wins. Ties go to the more specific range, then to the range listed first, then to the default serializer.
+- Malformed ranges (no `/`, an invalid `q`) are skipped. A header without any valid range is treated as no preference.
+
+| Accept (registered: `text/plain` default, `application/json`) | Response |
+|---|---|
+| *(none)* | `text/plain` |
+| `application/json, text/plain` | `application/json` |
+| `text/plain;q=0.5, application/json` | `application/json` |
+| `application/*` | `application/json` |
+| `*/*` | `text/plain` (the default) |
+| `application/xml` | `406 NotAcceptable` |
+| `application/json;q=0` | `406 NotAcceptable` |
+
+The same rules apply when you call `ArgusResponseSerializer.Write(response, accept)` or `WriteAsync(stream, response, accept, …)` with a registry: the `accept` argument may be a full `Accept` header value. If nothing is acceptable, these methods fall back to the default serializer; only the host answers 406.
+
+> In earlier versions, `ArgusRequest` always sent `Accept: text/plain` and the host matched the whole header value literally, so lists and quality values always produced 406. Code that relied on `request.Accept` being `"text/plain"` by default now sees `null`.

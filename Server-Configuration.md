@@ -111,7 +111,7 @@ On Linux and macOS, named pipes are UNIX domain sockets and `PipeSecurity` is ig
 
 ### Content Negotiation
 
-If a request includes an `Accept` header, the server checks the `IArgusBodySerializerRegistry` for a matching serializer. If no serializer supports the requested content type, the server returns `406 NotAcceptable`.
+If a request includes an `Accept` header, the server negotiates the response serializer from it: the header may list several media ranges with quality values, and `type/*` and `*/*` are supported. The best acceptable registered serializer writes the response and sets its `Content-Type`. Only when no registered serializer is acceptable does the server return `406 NotAcceptable`. A request without `Accept` accepts any media type and gets the default serializer. See [Accept header rules](Serialization#accept-header-rules).
 
 ### Connection Limits and Read Timeout
 

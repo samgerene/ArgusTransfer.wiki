@@ -41,7 +41,7 @@ The standard header names are exposed as `public const string` values on `ArgusH
 | `X-Timestamp` | `ArgusHeaderNames.Timestamp` | ISO 8601 timestamp of when the message was created. |
 | `Content-Type` | `ArgusHeaderNames.ContentType` | MIME type of the body (e.g., `text/plain`, `application/json`, `application/problem+json`). |
 | `Content-Length` | `ArgusHeaderNames.ContentLength` | Size of the body **in bytes** (UTF-8 encoded, after compression) when the body is sent inline (not chunked). |
-| `Accept` | `ArgusHeaderNames.Accept` | The preferred response content type. The server returns `406 NotAcceptable` if no registered serializer matches. |
+| `Accept` | `ArgusHeaderNames.Accept` | The acceptable response content types: a comma-separated list of media ranges (`type/subtype`, `type/*`, `*/*`) with optional quality values (`;q=0.5`). Not sent by default (any type). The server returns `406 NotAcceptable` only if no registered serializer is acceptable. See [Accept header rules](Serialization#accept-header-rules). |
 | `Authorization` | `ArgusHeaderNames.Authorization` | The client's credentials as `{scheme} {parameter}`, e.g. `Bearer token123`. See [[Authentication]]. |
 | `Content-Encoding` | `ArgusHeaderNames.ContentEncoding` | The encoding the body is compressed with, e.g. `gzip`. See [[Compression]]. |
 | `Accept-Encoding` | `ArgusHeaderNames.AcceptEncoding` | The encodings the client accepts for the response body, e.g. `gzip`; `q=0` excludes an encoding and `*` accepts any. |

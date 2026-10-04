@@ -60,7 +60,7 @@ services.AddArgusClient("myservice", TimeSpan.FromSeconds(30), retry => retry.Ma
 
 **Symptom** -- responses come back as `406 NotAcceptable` even though the route exists.
 
-The server chooses a body serializer by matching the request's `Accept` header (or the response's eventual `Content-Type`) against the registered `IArgusBodySerializerRegistry`. If no serializer is registered for the requested content type, the server returns 406.
+The server negotiates the response serializer from the request's `Accept` header against the registered `IArgusBodySerializerRegistry`. It returns 406 only when none of the listed media ranges matches a registered serializer, or when every match is excluded with `q=0`. Add a fallback such as `*/*;q=0.1` to the client's `Accept` to always get a response, or remove `Accept` entirely to accept any type. See [Accept header rules](Serialization#accept-header-rules).
 
 Fix: register a serializer for that content type at host startup. The library only ships `PlainTextArgusBodySerializer`; for JSON, register your own implementation (see [[Serialization]] for a `JsonArgusBodySerializer` example):
 
