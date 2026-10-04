@@ -216,12 +216,16 @@ Which framework responses carry problem details:
 |---|---|---|
 | `500 Internal Server Error` for an unhandled exception | pipe host fallback or `ArgusExceptionHandlerMiddleware` | problem details |
 | `401 Unauthorized` / `403 Forbidden` | `ArgusAuthenticationMiddleware` | problem details |
+| `400 BadRequest` (malformed request, body too large, decompressed body too large, unsupported or corrupt `Content-Encoding`) | pipe host | problem details, `detail` = the reason, no `instance` (the request could not be read) |
+| `406 NotAcceptable` | pipe host | problem details, `detail` names the `Accept` value and the supported media types |
+| `503 ServiceUnavailable` (concurrency limit, request timeout) | pipe host | problem details, `detail` = `ArgusPipeHostBackgroundService.ConcurrencyLimitDetail` or `RequestTimeoutDetail` |
 | `404 NotFound` / `501 NotImplemented` | router | empty |
-| `400 BadRequest` (malformed request, body too large, decompressed body too large, unsupported or corrupt `Content-Encoding`) | pipe host | plain text |
-| `406 NotAcceptable` | pipe host | empty |
-| `503 ServiceUnavailable` (concurrency limit, request timeout) | pipe host | plain text |
 
-Use `TryRead` rather than assuming every non-2xx response carries problem details.
+Every pipe-host response for a request that was read carries the request's correlation token, both as the response's `X-Correlation-Token` and as the problem's `instance`. Responses to `HEAD` requests have no body; the status code and headers still identify the error.
+
+Use `TryRead` rather than assuming every non-2xx response carries problem details; the router's `404` and `501` have no body.
+
+> **Behavior change:** the pipe host's `400`, `406` and `503` responses used to be plain text (or empty for `406`) and carried a body for `HEAD` requests. Clients that compared the body with a fixed string, such as `"Server concurrency limit reached"`, should read the problem details instead: `ArgusProblemDetails.TryRead(response, out var problem)` and `problem.Detail`. The texts are unchanged and are now the `detail` member.
 
 Only violations by the request itself are answered with `400`. The serializers report them as **`ArgusProtocolException`** (namespace `ArgusTransfer.Protocol`, derived from `InvalidOperationException`) -- also on the client, for a response that exceeds a limit or has an unsupported or corrupt `Content-Encoding` -- and a malformed request line or chunk as `FormatException`. Every other failure on the server is a server fault: an exception in a handler, or a handler that sets a `Content-Encoding` the host cannot produce, results in the generic `500`.
 

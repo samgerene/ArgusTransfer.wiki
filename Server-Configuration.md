@@ -43,7 +43,7 @@ The `ArgusPipeHostOptions` class controls server behavior:
 
 ### Concurrency Limiting
 
-The server uses a semaphore to limit concurrent request processing. When `MaxConcurrentRequests` is reached, incoming requests receive a `503 ServiceUnavailable` response with the body "Server concurrency limit reached" without entering the routing pipeline.
+The server uses a semaphore to limit concurrent request processing. When `MaxConcurrentRequests` is reached, incoming requests receive a `503 ServiceUnavailable` problem details response (`detail` "Server concurrency limit reached", available as `ArgusPipeHostBackgroundService.ConcurrencyLimitDetail`) without entering the routing pipeline. All of the host's built-in error responses (`400`, `406`, `503`, `500`) are problem details; see [[Error Handling|Error-Handling]].
 
 The server exposes two properties for monitoring:
 
@@ -52,7 +52,7 @@ The server exposes two properties for monitoring:
 
 ### Request Timeouts
 
-Each request handler is given a `CancellationToken` linked to the `RequestTimeout`. If a handler exceeds the timeout, the token is cancelled and the server returns `503 ServiceUnavailable`.
+Each request handler is given a `CancellationToken` linked to the `RequestTimeout`. If a handler exceeds the timeout, the token is cancelled and the server returns a `503 ServiceUnavailable` problem details response (`detail` "Request processing timed out", available as `ArgusPipeHostBackgroundService.RequestTimeoutDetail`).
 
 The cancellation token is available in the handler via `context.RequestAborted`.
 
