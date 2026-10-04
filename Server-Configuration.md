@@ -122,6 +122,10 @@ Two options protect the host against clients that connect but do not send a comp
 
 Together with `MaxRequestHeaderSize` and `MaxRequestBodySize`, these bound the memory the host spends on incoming requests. `MaxConcurrentRequests` additionally limits how many received requests are processed at the same time (`503` above the limit).
 
+### Resilience to Pipe Errors
+
+If creating a pipe instance or waiting for a connection fails -- for example "All pipe instances are busy" because another process uses the same pipe name, or an access-control problem -- the host logs an error ("Accepting a connection on pipe '…' failed (N consecutive failure(s)); retrying in …") and retries with exponential backoff, starting at 1 second and doubling up to 30 seconds. It keeps running and recovers as soon as the condition clears; only stopping the host ends the loop. A persistent failure shows up as repeated errors in the log.
+
 ### Header Size Limit
 
 The request line and all headers together may not exceed `MaxRequestHeaderSize` (32 KB by default). The host stops reading as soon as the limit is exceeded and answers `400 BadRequest` ("The header block exceeds the maximum allowed size of N bytes."), so a client cannot exhaust the host's memory with an endless header line or an endless number of headers. Chunk-size lines of chunked bodies are limited to 1 KB.
