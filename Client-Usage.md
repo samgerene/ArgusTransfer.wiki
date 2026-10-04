@@ -100,6 +100,8 @@ var response = await client.GetAsync("/items", queryParams, cancellationToken: s
 
 Query parameter overloads are available for `GetAsync`, `PostAsync`, `PutAsync`, `PatchAsync`, `DeleteAsync`, and `HeadAsync`.
 
+Keys and values are percent-encoded. A `null` value is sent as an empty value: `["filter"] = null` becomes `?filter=`, and the server sees `context.QueryValues["filter"] == ""`.
+
 ### Streaming Bodies
 
 For large payloads, send a `Stream` body using chunked transfer encoding:
