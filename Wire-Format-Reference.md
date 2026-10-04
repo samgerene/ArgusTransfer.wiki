@@ -14,6 +14,11 @@ Every request begins with a single line:
 
 - `{VERB}` is one of the values in the Verbs table below (uppercase, case-sensitive on the wire).
 - `{ROUTE}` may include a query string (`?key=value&key2=value2`); query parameters are also surfaced separately on `ArgusRequest.QueryParameters`.
+- The line has exactly three space-separated parts; anything else is rejected (`400 Bad Request` from the host).
+
+The route is **percent-encoded** on the wire: in the path, `%`, spaces and control characters (including CR and LF) are encoded, e.g. `/items/a b` is sent as `/items/a%20b`, and the server decodes them again, so `ArgusRequest.Route` on the server is exactly the route the client set. An encoded slash (`%2F`) is never decoded, so it cannot act as a path separator. Query parameter keys and values are URL-encoded; in a query written directly into the route string (e.g. `client.GetAsync("/items?page=1")`) only spaces and control characters are encoded, because `%` there is taken to be an existing escape.
+
+> Mixed versions: a client of this version sends `%` in a route as `%25`, which servers up to 1.2.1 do not decode. Routes with spaces or control characters never worked with those servers.
 
 ### Response Status Line
 
@@ -43,7 +48,7 @@ The standard header names are exposed as `public const string` values on `ArgusH
 
 A message that carries a streamed body sends `Transfer-Encoding: chunked` instead of `Content-Length`. See **Body Encoding** below.
 
-Custom headers are supported -- write any key into `ArgusRequest.Headers` or `ArgusResponse.Headers` and the wire serializers transmit them verbatim. Header values must not contain carriage returns or line feeds; `ArgusRequest.Authorization` and `SetAuthorization` reject them, but values written directly into `Headers` are not validated.
+Custom headers are supported -- write any key into `ArgusRequest.Headers` or `ArgusResponse.Headers` and the wire serializers transmit them verbatim. Header names must be tokens of visible ASCII characters without `:`, and header values must not contain carriage returns, line feeds or NUL characters. The serializers reject a message that violates this with `InvalidOperationException` naming the header, so a value taken from untrusted input cannot inject additional headers; the host answers a handler response with such a header with `500 Internal Server Error`. `ArgusRequest.Authorization` and `SetAuthorization` already reject line breaks when the value is set.
 
 ### Verbs
 
