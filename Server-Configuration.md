@@ -32,7 +32,7 @@ The `ArgusPipeHostOptions` class controls server behavior:
 |----------|------|---------|-------------|
 | `PipeName` | `string` | `"argus"` | The name of the Windows named pipe to listen on |
 | `RequestReadTimeout` | `TimeSpan` | 30 seconds | Maximum time a client may take to send its complete request after connecting; then the connection is closed. Set to `Timeout.InfiniteTimeSpan` to disable |
-| `MaxConcurrentConnections` | `int` | `100` | Maximum number of simultaneous client connections, including those still sending their request. Further clients wait in `ConnectAsync` |
+| `MaxConcurrentConnections` | `int` | `100` | Maximum number of simultaneous client connections, including those still sending their request. Further clients wait until a connection closes |
 | `MaxRequestHeaderSize` | `int` | `32,768` (32 KB) | Maximum size of the request line plus all headers. Larger header blocks are rejected with 400 BadRequest |
 | `MaxRequestBodySize` | `long` | `1,048,576` (1 MB) | Maximum allowed request body size in bytes. Requests exceeding this limit are rejected with 400 BadRequest |
 | `ShutdownDrainTimeout` | `TimeSpan` | 30 seconds | Maximum time to wait for in-flight requests to complete during shutdown |
@@ -118,7 +118,7 @@ If a request includes an `Accept` header, the server checks the `IArgusBodySeria
 Two options protect the host against clients that connect but do not send a complete request, whether by accident or deliberately:
 
 - **`RequestReadTimeout`** (30 s by default) limits how long a client may take to send its complete request -- request line, headers and body -- after connecting. When it expires, the host logs a warning ("The client did not send a complete request within …; closing the connection.") and closes the connection; the client sees the connection closed (`EndOfStreamException`).
-- **`MaxConcurrentConnections`** (100 by default) limits the number of simultaneous connections, including connections whose request is still being received. At the limit, the host offers no new pipe instance, so further clients wait in `ConnectAsync` until a connection closes or their own timeout expires.
+- **`MaxConcurrentConnections`** (100 by default) limits the number of simultaneous connections, including connections whose request is still being received. At the limit, the host stops accepting connections until one closes. On Windows, further clients wait in `ConnectAsync`; on Linux and macOS, where named pipes are Unix domain sockets, `ConnectAsync` succeeds because the operating system queues the connection, but the host does not read it until a slot frees up. In both cases the client's own timeout applies.
 
 Together with `MaxRequestHeaderSize` and `MaxRequestBodySize`, these bound the memory the host spends on incoming requests. `MaxConcurrentRequests` additionally limits how many received requests are processed at the same time (`503` above the limit).
 
