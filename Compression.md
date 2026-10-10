@@ -28,6 +28,7 @@ Or on a client instance: `client.Compression.Enabled = true;`.
 
 - `Accept-Encoding` is parsed like HTTP: `q=0` excludes an encoding, `*` accepts any, and the `PreferredEncoding` wins when several are accepted.
 - Headers you set yourself are kept: setting `Content-Encoding: identity` on a request prevents compressing it.
+- The client adds its headers only to what it sends: the `ArgusRequest` you pass to `SendAsync` is not modified, so it can be inspected afterwards or reused with another client.
 - After decoding, the `Content-Encoding` header is removed from the message, so `Body` / `BodyStream` and the headers describe the decoded content.
 - Streamed bodies (`BodyStream`) are compressed on the fly in chunked transfer encoding, without buffering the whole body. A stream of unknown length is always compressed when compression applies.
 
