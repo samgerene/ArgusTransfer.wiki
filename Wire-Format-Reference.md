@@ -15,6 +15,7 @@ Every request begins with a single line:
 - `{VERB}` is one of the values in the Verbs table below (uppercase, case-sensitive on the wire).
 - `{ROUTE}` may include a query string (`?key=value&key2=value2`); query parameters are also surfaced separately on `ArgusRequest.QueryParameters`.
 - The line has exactly three space-separated parts; anything else is rejected (`400 Bad Request` from the host).
+- The third part must be exactly `ARGUS/1.0` (case-sensitive). Any other version token -- a non-Argus client such as `HTTP/1.1`, or a different protocol version -- is rejected with `400 Bad Request` and the detail `Unsupported protocol version: '...'; expected 'ARGUS/1.0'.` There is no version negotiation.
 
 The route is **percent-encoded** on the wire: in the path, `%`, spaces and control characters (including CR and LF) are encoded, e.g. `/items/a b` is sent as `/items/a%20b`, and the server decodes them again, so `ArgusRequest.Route` on the server is exactly the route the client set. An encoded slash (`%2F`) is never decoded, so it cannot act as a path separator. Query parameter keys and values are URL-encoded; in a query written directly into the route string (e.g. `client.GetAsync("/items?page=1")`) only spaces and control characters are encoded, because `%` there is taken to be an existing escape.
 
@@ -28,6 +29,7 @@ Every response begins with a single line:
 ARGUS/1.0 {Code} {ReasonPhrase}\r\n
 ```
 
+- The first part must be exactly `ARGUS/1.0` (case-sensitive); the client rejects any other version token with a `FormatException`, which the default retry policy does not retry.
 - `{Code}` is the numeric value of an `ArgusStatusCode`.
 - `{ReasonPhrase}` is the canonical phrase from `ArgusStatusCodeExtensions.ToReasonPhrase()` -- see the Status Codes table.
 
