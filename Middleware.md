@@ -100,6 +100,13 @@ ARGUS {Verb} {Route} [{CorrelationToken}]
 ARGUS {Verb} {Route} [{CorrelationToken}] -> {StatusCode} in {ElapsedMs}ms
 ```
 
+**When the handler (or a later middleware) throws or is cancelled**, as a warning:
+```
+ARGUS {Verb} {Route} [{CorrelationToken}] -> failed in {ElapsedMs}ms
+```
+
+The exception is not part of this entry; it propagates unchanged and is logged by `ArgusExceptionHandlerMiddleware` or the pipe host. If the logging middleware runs outside an exception handler that turns the exception into a response, it sees a normal completion with that response's status code instead.
+
 Usage:
 
 ```csharp
