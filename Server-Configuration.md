@@ -35,12 +35,28 @@ The `ArgusPipeHostOptions` class controls server behavior:
 | `ResponseWriteTimeout` | `TimeSpan` | 30 seconds | Maximum time the host may take to send a complete response to the client; then the connection is closed. Set to `Timeout.InfiniteTimeSpan` to disable |
 | `MaxConcurrentConnections` | `int` | `100` | Maximum number of simultaneous client connections, including those still sending their request. Further clients wait until a connection closes |
 | `MaxRequestHeaderSize` | `int` | `32,768` (32 KB) | Maximum size of the request line plus all headers. Larger header blocks are rejected with 400 BadRequest |
-| `MaxRequestBodySize` | `long` | `1,048,576` (1 MB) | Maximum allowed request body size in bytes. Requests exceeding this limit are rejected with 400 BadRequest |
-| `ShutdownDrainTimeout` | `TimeSpan` | 30 seconds | Maximum time to wait for in-flight requests to complete during shutdown |
+| `MaxRequestBodySize` | `long` | `1,048,576` (1 MB) | Maximum allowed request body size in bytes. Requests exceeding this limit are rejected with 400 BadRequest. `0` disables the limit |
+| `ShutdownDrainTimeout` | `TimeSpan` | 30 seconds | Maximum time to wait for in-flight requests to complete during shutdown. `TimeSpan.Zero` cancels them immediately |
 | `RequestTimeout` | `TimeSpan` | 60 seconds | Maximum time allowed for a single request handler to execute. Set to `Timeout.InfiniteTimeSpan` to disable |
 | `MaxConcurrentRequests` | `int` | `10` | Maximum number of requests processed concurrently. When the limit is reached, new requests receive 503 ServiceUnavailable |
 | `Compression` | `ArgusCompressionOptions` | disabled | Response compression for clients that accept it; compressed requests are always decoded. See [[Compression]] |
 | `PipeSecurity` | `PipeSecurity` | `null` (default ACL) | The access control list applied to the pipe on Windows. When `null`, a default ACL is applied -- see [Pipe Security](#pipe-security-windows). Ignored on non-Windows platforms |
+
+### Option Validation
+
+Every option checks the value it is given and throws when it is not valid, so a configuration mistake stops the host at startup with an exception that names the option, instead of failing every request later.
+
+| Option | Accepted values | Exception otherwise |
+|---|---|---|
+| `PipeName` | Not `null`, empty or white space | `ArgumentNullException`, `ArgumentException` |
+| `MaxConcurrentRequests`, `MaxConcurrentConnections`, `MaxRequestHeaderSize` | Greater than zero | `ArgumentOutOfRangeException` |
+| `MaxRequestBodySize` | Zero (no limit) or greater | `ArgumentOutOfRangeException` |
+| `RequestReadTimeout`, `RequestTimeout`, `ResponseWriteTimeout` | At least 1 millisecond and at most about 49.7 days, or `Timeout.InfiniteTimeSpan` | `ArgumentOutOfRangeException` |
+| `ShutdownDrainTimeout` | Zero or greater and at most about 49.7 days, or `Timeout.InfiniteTimeSpan` | `ArgumentOutOfRangeException` |
+
+The exception is thrown by the assignment itself. With `AddArgusPipeHost(o => ...)` the configuration callback runs when the host creates its hosted services, so the exception surfaces from `IHost.StartAsync` (or `Run`). When the options are bound from configuration (`services.Configure<ArgusPipeHostOptions>(configuration.GetSection("Argus"))`), the configuration binder sets them through reflection: the host still fails to start, but with a `TargetInvocationException` whose `InnerException` is the exception that names the option. The .NET timers count whole milliseconds, so a shorter request timeout would expire immediately, like zero. The upper limit for the timeouts is the longest duration the .NET timers support; use `Timeout.InfiniteTimeSpan`, not `TimeSpan.MaxValue`, for "no timeout".
+
+> **Behavior change:** before this validation was added, an invalid value was accepted and failed later: a zero or negative limit stopped the hosted service when it started listening, and a zero or negative timeout made every request fail with only a generic "Pipe request handling failed." in the log. A negative `MaxRequestBodySize` silently meant "no limit"; use `0` for that. A host that was configured with such a value now fails to start.
 
 ### Concurrency Limiting
 
