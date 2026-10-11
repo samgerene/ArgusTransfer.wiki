@@ -41,7 +41,7 @@ services.AddArgusClient("myservice", TimeSpan.FromSeconds(30), retry => retry.Ma
 
 `POST` and `PATCH` are not retried after they were sent unless you set `RetryNonIdempotentRequests = true`, because the server may already have processed them. See [Automatic Retries](Client-Usage#automatic-retries).
 
-> Starting with the first release after 1.2.1 (the one that introduces `ArgusRetryPolicy`), a connection closed before the response arrives raises `EndOfStreamException` instead of `FormatException("Missing status line.")`. Code that caught `FormatException` for that case should catch `IOException` instead.
+> Starting with 1.3.0 (the release that introduces `ArgusRetryPolicy`), a connection closed before the response arrives raises `EndOfStreamException` instead of `FormatException("Missing status line.")`. Code that caught `FormatException` for that case should catch `IOException` instead.
 
 ### Telling exceptions apart
 
@@ -148,7 +148,7 @@ See [[Compression]].
 
 **Symptom** (versions up to 1.2.1) -- a request whose body contains non-ASCII characters (e.g. `é`, `€`) hangs until `TimeoutException`, or a binary streamed body arrives larger and corrupted.
 
-Versions up to 1.2.1 counted `Content-Length` in characters on read and converted chunk data to text. Later versions read and write bodies as raw bytes; upgrade both client and host. If you call the serializers yourself, use the `Stream` overloads -- see [[Serialization]].
+Versions up to 1.2.1 counted `Content-Length` in characters on read and converted chunk data to text. Version 1.3.0 and later read and write bodies as raw bytes; upgrade both client and host. If you call the serializers yourself, use the `Stream` overloads -- see [[Serialization]].
 
 ### Unhandled exceptions return 500
 

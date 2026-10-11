@@ -19,7 +19,7 @@ Every request begins with a single line:
 
 The route is **percent-encoded** on the wire: in the path, `%`, spaces and control characters (including CR and LF) are encoded, e.g. `/items/a b` is sent as `/items/a%20b`, and the server decodes them again, so `ArgusRequest.Route` on the server is exactly the route the client set. An encoded slash (`%2F`) is never decoded, so it cannot act as a path separator. Query parameter keys and values are URL-encoded; in a query written directly into the route string (e.g. `client.GetAsync("/items?page=1")`) only spaces and control characters are encoded, because `%` there is taken to be an existing escape.
 
-> Mixed versions: a client of this version sends `%` in a route as `%25`, which servers up to 1.2.1 do not decode. Routes with spaces or control characters never worked with those servers.
+> Mixed versions: a client of version 1.3.0 or later sends `%` in a route as `%25`, which servers up to 1.2.1 do not decode. Routes with spaces or control characters never worked with those servers.
 
 ### Response Status Line
 
