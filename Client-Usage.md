@@ -336,9 +336,15 @@ else if (response.StatusCode == ArgusStatusCode.NotFound)
 
 ### Disposal
 
-`IArgusClient` implements `IDisposable`. When using dependency injection, the container manages the client's lifetime. If creating one manually, dispose it when done:
+`IArgusClient` derives from `IDisposable`, but `ArgusClient` holds no resources between requests: every request creates and disposes its own pipe connection. `Dispose` therefore releases nothing. It only marks the client as disposed, after which `SendAsync` and the other methods throw `ObjectDisposedException`; a request that is already in progress is not interrupted.
+
+`IDisposable` stays on the interface so that an implementation that does hold resources, such as pooled pipe connections, can be added without a breaking change. Dispose a client you create yourself, so that your code remains correct for such an implementation:
 
 ```csharp
 using var client = new ArgusClient("mypipe");
 var response = await client.GetAsync("/items");
 ```
+
+Because nothing is held, a client can also be kept and reused for the lifetime of the application; there is no connection that goes stale.
+
+With dependency injection the container disposes the clients it creates. A container keeps a reference to every transient `IDisposable` it resolves until the scope (or, for the root provider, the application) ends. Resolve `IArgusClient` from a scope or inject it into a service once, rather than resolving it repeatedly from the root provider in a loop, where the instances accumulate until shutdown.
