@@ -32,6 +32,7 @@ The `ArgusPipeHostOptions` class controls server behavior:
 |----------|------|---------|-------------|
 | `PipeName` | `string` | `"argus"` | The name of the Windows named pipe to listen on |
 | `RequestReadTimeout` | `TimeSpan` | 30 seconds | Maximum time a client may take to send its complete request after connecting; then the connection is closed. Set to `Timeout.InfiniteTimeSpan` to disable |
+| `ResponseWriteTimeout` | `TimeSpan` | 30 seconds | Maximum time the host may take to send a complete response to the client; then the connection is closed. Set to `Timeout.InfiniteTimeSpan` to disable |
 | `MaxConcurrentConnections` | `int` | `100` | Maximum number of simultaneous client connections, including those still sending their request. Further clients wait until a connection closes |
 | `MaxRequestHeaderSize` | `int` | `32,768` (32 KB) | Maximum size of the request line plus all headers. Larger header blocks are rejected with 400 BadRequest |
 | `MaxRequestBodySize` | `long` | `1,048,576` (1 MB) | Maximum allowed request body size in bytes. Requests exceeding this limit are rejected with 400 BadRequest |
@@ -113,11 +114,12 @@ On Linux and macOS, named pipes are UNIX domain sockets and `PipeSecurity` is ig
 
 If a request includes an `Accept` header, the server negotiates the response serializer from it: the header may list several media ranges with quality values, and `type/*` and `*/*` are supported. The best acceptable registered serializer writes the response and sets its `Content-Type`. Only when no registered serializer is acceptable does the server return `406 NotAcceptable`. A request without `Accept` accepts any media type and gets the default serializer. See [Accept header rules](Serialization#accept-header-rules).
 
-### Connection Limits and Read Timeout
+### Connection Limits and I/O Timeouts
 
-Two options protect the host against clients that connect but do not send a complete request, whether by accident or deliberately:
+Three options protect the host against clients that connect but do not send a complete request or do not read their response, whether by accident or deliberately:
 
 - **`RequestReadTimeout`** (30 s by default) limits how long a client may take to send its complete request -- request line, headers and body -- after connecting. When it expires, the host logs a warning ("The client did not send a complete request within …; closing the connection.") and closes the connection; the client sees the connection closed (`EndOfStreamException`).
+- **`ResponseWriteTimeout`** (30 s by default) limits how long the host may take to send the complete response -- status line, headers and body. The host's pipe has no buffer, so the host can only send as fast as the client reads. Without this limit, a client that sends a request and never reads the response would hold its connection, a `MaxConcurrentRequests` slot and a `MaxConcurrentConnections` slot until the host stops. When the timeout expires, the host logs a warning ("The response was not sent within …; closing the connection.") and closes the connection; a client that reads later sees the response end early (`EndOfStreamException`). It applies to every response, including the host's built-in `400`, `406` and `503` responses. The limit is a budget for the whole response and not an idle timeout. For a streamed response (`BodyStream`) it also counts the time your stream takes to produce the data, so a response that streams from a slow or long-lived source is cut off even when the client reads promptly. Increase the timeout, or disable it with `Timeout.InfiniteTimeSpan`, on a host that streams large or long-lived responses.
 - **`MaxConcurrentConnections`** (100 by default) limits the number of simultaneous connections, including connections whose request is still being received. At the limit, the host does not read new connections until one closes. Depending on the platform, further clients either wait in `ConnectAsync` or connect immediately (on Linux and macOS named pipes are Unix domain sockets and the operating system queues the connection; on Windows one client can connect to the pipe instance the host keeps ready) and then wait until the host reads their request. In both cases the client's own timeout applies.
 
 Together with `MaxRequestHeaderSize` and `MaxRequestBodySize`, these bound the memory the host spends on incoming requests. `MaxConcurrentRequests` additionally limits how many received requests are processed at the same time (`503` above the limit).

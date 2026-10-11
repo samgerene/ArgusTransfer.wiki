@@ -48,7 +48,7 @@ services.AddArgusClient("myservice", TimeSpan.FromSeconds(30), retry => retry.Ma
 | Exception | Meaning | Where it comes from |
 |---|---|---|
 | `TimeoutException` | The configured per-request or default timeout elapsed before the request completed (including any retries). | `ArgusClient.SendAsync` |
-| `EndOfStreamException` | The server closed the connection before sending a status line or before the complete body arrived -- typically a host restart or crash mid-request. An `IOException`, so retryable. | `ArgusResponseSerializer.ReadAsync` via `ArgusClient` |
+| `EndOfStreamException` | The server closed the connection before sending a status line or before the complete body arrived -- typically a host restart or crash mid-request, or a client that read the response too slowly for the host's `ResponseWriteTimeout` (see [[Server Configuration|Server-Configuration]]). An `IOException`, so retryable. | `ArgusResponseSerializer.ReadAsync` via `ArgusClient` |
 | `IOException` | The pipe broke during the request (e.g. "Pipe is broken"). | `ArgusClient.SendAsync` |
 | `FormatException` (client side) | The server sent a malformed or blank status line. Not retried by default. | `ArgusResponseSerializer` |
 | `ObjectDisposedException` | The `ArgusClient` instance was disposed before the request could be sent. | `ArgusClient.SendAsync` |
