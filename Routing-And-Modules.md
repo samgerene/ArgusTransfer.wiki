@@ -158,7 +158,7 @@ Route templates are parsed once, when they are registered, and a request's route
 
 ### Complete Module Example
 
-This example from the sample application shows a full CRUD module:
+This example from the [sample application](https://github.com/samgerene/ArgusTransfer/tree/development/ArgusTransfer.Sample) shows a full CRUD module. Successful responses are JSON with a matching `Content-Type`, errors are [[problem details|Error-Handling]], and every endpoint except the list requires an [[authenticated|Authentication]] caller:
 
 ```csharp
 public class SampleItemModule : IArgusModule
@@ -174,17 +174,12 @@ public class SampleItemModule : IArgusModule
 
     public void AddRoutes(IArgusRouteBuilder app)
     {
-        // List all items
+        // List all items; open to callers without credentials
         app.MapGet("/sampleitems", context =>
         {
-            var items = Store.Values.ToList();
-            context.Response = new ArgusResponse
-            {
-                StatusCode = ArgusStatusCode.Ok,
-                Body = JsonSerializer.Serialize(items, SerializerOptions)
-            };
+            context.Response = CreateJsonResponse(ArgusStatusCode.Ok, Store.Values.ToList());
             return Task.CompletedTask;
-        });
+        }).AllowAnonymous();
 
         // Get a single item by ID
         app.MapGet("/sampleitems/{id:Guid}", context =>
@@ -193,34 +188,27 @@ public class SampleItemModule : IArgusModule
 
             if (Store.TryGetValue(id, out var item))
             {
-                context.Response = new ArgusResponse
-                {
-                    StatusCode = ArgusStatusCode.Ok,
-                    Body = JsonSerializer.Serialize(item, SerializerOptions)
-                };
-                return Task.CompletedTask;
+                context.Response = CreateJsonResponse(ArgusStatusCode.Ok, item);
+            }
+            else
+            {
+                NotFound(context, id);
             }
 
-            context.Response = new ArgusResponse
-            {
-                StatusCode = ArgusStatusCode.NotFound
-            };
             return Task.CompletedTask;
         });
 
         // Create a new item
         app.MapPost("/sampleitems", context =>
         {
-            var item = JsonSerializer.Deserialize<SampleItem>(
-                context.Request.Body, SerializerOptions);
-            item.Id = Guid.NewGuid();
-            Store[item.Id] = item;
-
-            context.Response = new ArgusResponse
+            if (TryReadItem(context, out var item))
             {
-                StatusCode = ArgusStatusCode.Created,
-                Body = JsonSerializer.Serialize(item, SerializerOptions)
-            };
+                item.Id = Guid.NewGuid();
+                Store[item.Id] = item;
+
+                context.Response = CreateJsonResponse(ArgusStatusCode.Created, item);
+            }
+
             return Task.CompletedTask;
         });
 
@@ -231,23 +219,16 @@ public class SampleItemModule : IArgusModule
 
             if (!Store.ContainsKey(id))
             {
-                context.Response = new ArgusResponse
-                {
-                    StatusCode = ArgusStatusCode.NotFound
-                };
-                return Task.CompletedTask;
+                NotFound(context, id);
+            }
+            else if (TryReadItem(context, out var item))
+            {
+                item.Id = id;
+                Store[id] = item;
+
+                context.Response = CreateJsonResponse(ArgusStatusCode.Ok, item);
             }
 
-            var item = JsonSerializer.Deserialize<SampleItem>(
-                context.Request.Body, SerializerOptions);
-            item.Id = id;
-            Store[id] = item;
-
-            context.Response = new ArgusResponse
-            {
-                StatusCode = ArgusStatusCode.Ok,
-                Body = JsonSerializer.Serialize(item, SerializerOptions)
-            };
             return Task.CompletedTask;
         });
 
@@ -258,20 +239,67 @@ public class SampleItemModule : IArgusModule
 
             if (Store.TryRemove(id, out var item))
             {
-                context.Response = new ArgusResponse
-                {
-                    StatusCode = ArgusStatusCode.Ok,
-                    Body = JsonSerializer.Serialize(item, SerializerOptions)
-                };
-                return Task.CompletedTask;
+                context.Response = CreateJsonResponse(ArgusStatusCode.Ok, item);
+            }
+            else
+            {
+                NotFound(context, id);
             }
 
-            context.Response = new ArgusResponse
-            {
-                StatusCode = ArgusStatusCode.NotFound
-            };
             return Task.CompletedTask;
         });
     }
+
+    private static ArgusResponse CreateJsonResponse(ArgusStatusCode statusCode, object value)
+    {
+        var response = new ArgusResponse
+        {
+            StatusCode = statusCode,
+            Body = JsonSerializer.Serialize(value, SerializerOptions)
+        };
+
+        response.Headers[ArgusHeaderNames.ContentType] = "application/json";
+
+        return response;
+    }
+
+    private static void NotFound(ArgusContext context, Guid id)
+    {
+        context.Problem(ArgusStatusCode.NotFound, $"No sample item with id {id} exists.");
+    }
+
+    // A body that is not valid is the caller's mistake: answer it with a 400 or 422.
+    // An exception that escapes the handler becomes a 500.
+    private static bool TryReadItem(ArgusContext context, out SampleItem item)
+    {
+        item = null;
+
+        try
+        {
+            item = JsonSerializer.Deserialize<SampleItem>(context.Request.Body ?? string.Empty, SerializerOptions);
+        }
+        catch (JsonException exception)
+        {
+            context.Problem(ArgusStatusCode.BadRequest, $"The request body is not valid JSON: {exception.Message}");
+            return false;
+        }
+
+        if (item == null)
+        {
+            context.Problem(ArgusStatusCode.BadRequest, "The request body must be a JSON object that describes a sample item.");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(item.Name))
+        {
+            item = null;
+            context.Problem(ArgusStatusCode.UnprocessableEntity, "The name of a sample item must not be empty.");
+            return false;
+        }
+
+        return true;
+    }
 }
 ```
+
+The sample registers the module together with a JSON body serializer, the exception handler, an API key authentication handler, compression and a client with a retry policy in `Program.ConfigureServices`. Its `SampleClientService` sends the requests, including one without credentials (401) and one with malformed JSON (400), and the test project runs the whole sample end to end.
